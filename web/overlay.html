@@ -1,0 +1,801 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:,">
+<title>弈 · 牌序玉简</title>
+<style>
+:root {
+  color-scheme: dark;
+  --ink:#14110f; --gold:#d8b467; --light:#f3d38b; --jade:#6ec4b4;
+  --red:#c94a38; --ivory:#f2eadc; --stone:#9c8f7d; --line:#795e32;
+  --brush:"KaiTi","STKaiti","FangSong","Songti SC",serif;
+  --book:"SimSun","Songti SC",serif;
+  font:13px "Microsoft YaHei UI","Microsoft YaHei",sans-serif;
+  color:var(--ivory); background:#0d0b0a;
+}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body,h1,h2,p{margin:0}
+body{height:100dvh;overflow:hidden;user-select:none}
+button,select,input{font:inherit;color:inherit;background:none;border:0;min-width:0;padding:0}
+button,select{cursor:pointer}
+button{transition:color .15s,background-color .15s;white-space:nowrap}
+button:hover{color:var(--light)}
+button:disabled{opacity:.52;cursor:default}
+:focus-visible{outline:1px solid var(--jade);outline-offset:-2px}
+svg{display:block;flex:none}
+main{position:relative;display:flex;flex-direction:column;height:100%;padding:12px 15px 13px;
+  background:radial-gradient(ellipse at 85% 0%,#28403961,transparent 42%),linear-gradient(160deg,var(--ink),#0d0b0a);
+  border:1px solid #99763e;box-shadow:inset 0 0 12px #000;isolation:isolate}
+main:before{content:"";position:absolute;inset:4px;border:1px solid #be97564d;pointer-events:none}
+.corner{position:absolute;width:32px;height:32px;color:var(--gold);pointer-events:none;z-index:2}
+.nw{left:3px;top:3px}.ne{right:3px;top:3px;transform:scaleX(-1)}
+.sw{bottom:3px;left:3px;transform:scaleY(-1)}.se{right:3px;bottom:3px;transform:rotate(180deg)}
+.landscape{position:absolute;top:6px;left:6px;width:calc(100% - 12px);height:102px;z-index:-1}
+header,.line,.toolbar,form,.tabs,.legend,.search,.status,.chip,#scroll,#offline{display:flex;align-items:center}
+header{height:43px;gap:7px}
+h1{display:flex;align-items:center;gap:7px;flex:1;font:700 23px var(--brush);letter-spacing:1px;color:var(--light);text-shadow:0 2px 3px black;white-space:nowrap}
+.stamp{display:grid;place-items:center;letter-spacing:0;transform:rotate(-5deg);height:29px;width:27px;
+  border:1px solid #dc7055;border-radius:4px 3px 5px 2px;box-shadow:inset 0 0 0 2px #922e20,inset 0 0 0 3px #f6b690;
+  background:linear-gradient(130deg,var(--red),#91271b);color:#ffe3ba;font:700 21px var(--brush)}
+#connection{display:flex;align-items:center;gap:5px;font-size:12px;color:#d2c5b1;text-shadow:0 1px 2px black}
+#connection:before{content:"";width:6px;height:6px;border-radius:50%;background:var(--stone)}
+#connection.live{color:#9ae5d6}
+#connection.live:before{background:var(--jade);box-shadow:0 0 7px #66ffda}
+#dock{display:flex;align-items:center;gap:4px;color:#ddceaf;font-size:12px;height:26px;padding:0 5px;border:1px solid #ba995357;background:#120e09a8}
+#dock.left svg{transform:scaleX(-1)}
+#close{font:22px/1 Arial;width:20px;height:28px;color:#e1d3ba}
+#close:hover,.remove:hover{color:#ff8972}
+.status,#offline{min-height:36px;justify-content:space-between;font-size:12px;color:#f0debe;text-shadow:0 1px 3px black}
+#offline{gap:9px}
+select{flex:1;background:#141711e8;color:#efdcbb;border:1px solid #8a724580;padding:4px;border-radius:2px}
+option{background:var(--ink)}
+#round{color:#fff1d6}#chance{color:#92ddcc}
+.divider{height:9px;display:flex;align-items:center;gap:5px;color:var(--gold)}
+.divider:before,.divider:after{content:"";height:1px;flex:1;background:linear-gradient(90deg,transparent,#9c7c46)}
+.divider:after{transform:scaleX(-1)}
+.toolbar{gap:12px;margin-top:5px;min-height:29px;color:#d9c7a9;font-size:12px}
+h2{display:flex;gap:6px;align-items:center;font:700 16px var(--brush);color:var(--gold);letter-spacing:1px;flex:1}
+.toolbar button{height:26px}
+#new,#save button:first-of-type{color:var(--light)}
+#autoToggle{display:flex;align-items:center;gap:4px;padding:0 6px;border:1px solid #8a72455c;border-radius:3px;background:#1a1610;color:#d6c5a6}
+#autoToggle.on{border-color:#578675;color:#9ae5d6;background:#182b25}
+#autoToggle:before{content:"";width:5px;height:5px;border-radius:50%;background:var(--stone)}
+#autoToggle.on:before{background:var(--jade);box-shadow:0 0 6px #66ffda}
+#autoDrawer,#shareDrawer{margin:2px 0 8px;padding:7px 8px;border:1px solid #8a72457a;border-radius:3px;
+  background:linear-gradient(160deg,#1a1712,#12100d);font-size:12px}
+.route-head{display:flex;align-items:center;gap:5px;margin-bottom:6px}
+.route-head select{padding:3px 4px;font-size:12px}
+.route-head button{padding:3px 6px;border:1px solid #8a724566;border-radius:2px;background:#1f1a13;color:#e4d3b3;font-size:11px}
+.route-head button.on{border-color:#578675;background:#1c332c;color:#9ae5d6}
+.route-head button.del:hover{color:#ff8972;border-color:#c94a38}
+.stage-row{display:flex;align-items:center;gap:6px;margin-bottom:4px}
+.stage-row:last-of-type{margin-bottom:0}
+.stage-row .realm{width:22px;text-align:center;flex:none;font-size:13px}
+.stage-row select{padding:2px 4px;font-size:11.5px;height:24px}
+.stage-row button{flex:none;padding:2px 6px;height:24px;border:1px solid #8a724555;border-radius:2px;background:#241e15;color:var(--gold);font-size:11px}
+.stage-row button:hover{border-color:var(--gold);color:var(--light)}
+.route-foot{display:flex;justify-content:space-between;align-items:center;margin-top:6px;padding-top:5px;border-top:1px solid #8a724536;font-size:11px;color:var(--stone)}
+.route-foot button{color:var(--jade);padding:2px 6px;border:1px solid #57867566;border-radius:2px;background:#152520}
+.line{gap:3px;margin:3px -3px 5px}
+.line>button{color:var(--gold);width:15px;height:31px;display:grid;place-items:center}
+#prev svg{transform:scaleX(-1)}
+#scroll{overflow-x:auto;scrollbar-width:none;gap:6px;flex:1;padding:2px 0}
+#scroll::-webkit-scrollbar{display:none}
+.chip{flex:none;border:1px solid #8f774752;background:linear-gradient(#30291f,#1e1913);color:#d6c5a6;border-radius:3px}
+.chip button{font:600 13px var(--book);height:28px;padding:0 9px}
+.chip.local{background:linear-gradient(110deg,#253f37,#182722);border-color:#578675;color:#a3e2cf}
+.chip.selected{border-color:var(--gold);color:var(--light);background:#47341c}
+.chip .remove{font:16px Arial;padding:0 7px;border-left:1px solid #a690633b}
+form,.search{border:1px solid #68522e;background:#0c0b09;gap:8px;padding:0 9px;border-radius:3px}
+form{margin-bottom:7px;font-size:12px}
+input{flex:1;user-select:text;height:32px;outline:none!important}
+input::placeholder{color:#ae9f8b}
+form:focus-within,.search:focus-within{border-color:#71af9f}
+.search{color:#c9b081;border-color:#8a754b87;box-shadow:inset 0 1px 5px #0006}
+.search input{color:var(--ivory)}
+#reco{position:relative;margin:2px 0 9px;text-align:center;border:1px solid #c39b4d;padding:8px 3px;
+  background:radial-gradient(ellipse at 50% -20%,#b88c3959,transparent 78%),linear-gradient(90deg,#221a10,#342717,#221a10);
+  outline:1px solid #c39b4d54;outline-offset:-4px;box-shadow:0 0 12px #e3ad3414}
+#reco strong{font:700 18px var(--brush);color:var(--light)}
+#reco p{margin-top:4px;color:#e5d6b9;font:12px "Microsoft YaHei"}
+#reco b{color:#97debe;font-weight:500}
+.tabs{height:37px;margin-top:4px;border-bottom:1px solid #9e814342}
+.tabs button{height:100%;flex:1;color:#c5b8a3;position:relative;font-size:13px}
+.tabs button[aria-pressed=true]{color:var(--light);background:linear-gradient(transparent,#e3b75b14);box-shadow:inset 0 -2px var(--gold)}
+.tabs button:hover{color:var(--light)}
+.legend{justify-content:space-between;height:28px;color:#b5a690;font-size:11px;padding:0 8px 0 4px}
+#list{min-height:0;flex:1;overflow:auto;overflow-anchor:none;margin-right:-6px;padding-right:3px;scrollbar-gutter:stable}
+#list::-webkit-scrollbar{width:4px}
+#list::-webkit-scrollbar-thumb{background:#735b37;border-radius:2px}
+.row{position:relative;display:flex;align-items:center;gap:7px;width:100%;min-height:40px;margin-bottom:4px;
+  padding:0 8px 0 5px;overflow:hidden;border:1px solid #80704e4d;border-radius:3px;
+  background:linear-gradient(105deg,#232922,#1d1e19 60%,#161914);text-align:left}
+.row:hover{border-color:#75b59e;background-color:#213629;color:inherit}
+.star{width:20px;flex:none;text-align:center;font:19px Arial;color:#aea085}
+.name{font:600 15px var(--book);letter-spacing:.35px;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.realm{border:1px solid currentColor;border-radius:3px;padding:1px 2px;font:700 14px/1.05 var(--brush);color:#a6bcb9;
+  background:color-mix(in srgb,currentColor 9%,transparent)}
+.p2{color:#8bcc95}.p3{color:#83c9e4}.p4{color:#d4a5e2}.p5{color:#f1c573}
+.tag{font-size:10px;color:#f29c83;background:#942f222e;border:1px solid #b45343;padding:1px 4px;border-radius:7px}
+.prob,.count{font-variant-numeric:tabular-nums;text-align:right}
+.prob{margin-left:auto;color:var(--jade);font:600 15px "Segoe UI",sans-serif;font-variant-numeric:tabular-nums}
+.count{width:34px;color:#e1d5bf;border-left:1px solid #93835a66;font-size:12px}
+.filament{position:absolute;bottom:0;left:0;height:2px;background:linear-gradient(90deg,#315d50,var(--jade));pointer-events:none}
+.row.locked{background:linear-gradient(110deg,#211e19,#171412);color:#c6bba7}
+.locked .prob,.outside .prob{font:11px "Microsoft YaHei";color:#baa993;border:1px solid #8672506b;border-radius:9px;padding:1px 5px}
+.row[aria-pressed=true]{border-color:#b08946;background:linear-gradient(110deg,#49351d,#2d2418 70%,#241f16)}
+.row[aria-pressed=true] .star,.row[aria-pressed=true] .name{color:var(--light)}
+.row[aria-pressed=true] .filament{background:linear-gradient(90deg,#aa7530,var(--light))}
+.row:not(.locked)[aria-pressed=true] .prob{color:var(--light)}
+.empty{padding:30px 7px;color:#ccbea4;text-align:center;line-height:1.9}
+footer{text-align:center;color:#bbac93;font-size:11px;padding:7px 5px 1px}
+#notice{position:absolute;bottom:14px;left:50%;transform:translateX(-50%);background:#282317;color:var(--light);
+  padding:8px 14px;border:1px solid var(--line);text-align:center;width:max-content;max-width:90%;box-shadow:0 3px 16px black}
+@media(max-width:333px){
+  main{padding:10px 12px}h1{font-size:20px;letter-spacing:0}header{gap:5px}.row{gap:5px}.name{font-size:14px}
+  .tag{padding:1px 2px}.toolbar{gap:8px}.status{font-size:11px}
+}
+@media(max-height:575px){
+  header{height:34px}.status,#offline{min-height:30px}.toolbar{margin-top:0}.line{margin-top:0}
+  .row{min-height:34px}.tabs{height:31px}#reco{padding:5px 0}#reco p{margin-top:1px}
+  footer{display:none}.legend{height:24px}
+}
+main>*:not(#list){flex-shrink:0}
+main{overflow-y:auto;scrollbar-width:none}
+#list{min-height:64px;overflow-x:hidden}
+.toolbar{gap:6px;justify-content:space-between;margin:4px 0}
+.toolbar button{padding:0 4px}
+#autoToggle{max-width:calc(100% - 178px);min-width:78px}
+#autoToggle span,.apply{overflow:hidden;text-overflow:ellipsis}
+#autoToggle:before,.tag,.realm,.count,.prob{flex:none}
+#shareToggle{color:var(--jade);border:1px solid #57867566;border-radius:3px}
+.toolbar [aria-expanded=true]{box-shadow:inset 0 -2px var(--jade);background:#1e332b}
+.chip .apply{max-width:180px}
+.chip.selected .apply:before{content:"✓ ";color:var(--jade)}
+.chip .remove.armed,.route-head button.armed{color:#ffab92;font:12px "Microsoft YaHei";background:#4a241b}
+#shareDrawer,#autoDrawer{max-height:52dvh;overflow-y:auto;scrollbar-width:thin;scrollbar-color:#795e32 transparent}
+.share-head,.exports,.share-head label{display:flex;align-items:center;gap:4px;color:#cdbc9d}
+.share-head{justify-content:space-between}
+.exports{margin:7px 0;gap:4px}
+#shareDrawer button{border-radius:3px;padding:5px 6px;border:1px solid #886839;background:#322617;color:var(--light)}
+.exports button{flex:auto}
+#shareDrawer button:hover{border-color:var(--light);color:#fff1cd}
+#shareDrawer textarea{display:block;resize:none;width:100%;padding:5px 7px;font:12px/1.4 Consolas,monospace;
+  border:1px solid #695534;border-radius:3px;background:#0f0d0a;color:var(--ivory);user-select:text;overflow-wrap:anywhere;scrollbar-width:thin}
+#shareDrawer #preview{color:#d9c295;background:#211b12;line-height:20px;padding-block:0}
+#importForm{display:block;margin:8px 0 0;padding:8px 0 0;border:0;border-top:1px solid #70572e;background:none}
+#importForm .share-head{margin-top:6px}
+#overwrite{height:14px;width:14px;margin:0;accent-color:var(--jade)}
+#shareDrawer #importBtn{background:#19362e;border-color:#578675;color:#a5ebda;padding-inline:12px}
+#search::-webkit-search-cancel-button{display:none}
+#clearSearch{font:19px Arial;width:24px;height:28px}
+#notice{pointer-events:none;overflow-wrap:anywhere}
+.status{gap:4px;flex-wrap:wrap}
+@media(max-width:333px){
+  .toolbar{gap:3px}.toolbar button{padding-inline:2px}
+  #autoToggle{max-width:calc(100% - 159px)}
+  #shareDrawer button{padding-inline:3px}
+  .route-head{gap:3px}.route-head button{padding-inline:4px}
+  .status{letter-spacing:-.4px}
+}
+@media(max-height:675px){
+  main:has(#shareDrawer:not([hidden]),#autoDrawer:not([hidden])) :is(#reco,footer){display:none}
+}
+@media(max-height:550px){
+  main:has(#shareDrawer:not([hidden]),#autoDrawer:not([hidden])) :is(#reco,.line,footer){display:none}
+  #shareDrawer,#autoDrawer{max-height:46dvh}
+}
+</style>
+</head>
+<body>
+<svg width="0" height="0" aria-hidden="true" style="position:absolute">
+ <defs>
+  <symbol id="fret" viewBox="0 0 32 32">
+   <path d="M1 31V9H9V1H31M1 5V1H5M5 25V13H13V5H25M5 18H9V22H13V13H22V9H18V5" fill="none" stroke="currentColor"/>
+   <path d="M12 12l3 -3 3 3 -3 3zM1 30l2 -2 2 2 -2 2zM30 1l2 2 -2 2 -2 -2z" fill="currentColor"/>
+  </symbol>
+  <symbol id="arrow" viewBox="0 0 12 18"><path d="M3 3l6 6-6 6" fill="none" stroke="currentColor" stroke-width="1.5"/></symbol>
+ </defs>
+</svg>
+<main>
+ <svg class="corner nw"><use href="#fret"/></svg><svg class="corner ne"><use href="#fret"/></svg>
+ <svg class="corner sw"><use href="#fret"/></svg><svg class="corner se"><use href="#fret"/></svg>
+ <svg class="landscape" viewBox="0 0 340 102" preserveAspectRatio="none" aria-hidden="true">
+  <defs>
+   <linearGradient id="haze" x2="0" y2="1">
+    <stop stop-color="#14221f"/><stop offset=".57" stop-color="#476157"/><stop offset="1" stop-color="#161410"/>
+   </linearGradient>
+   <linearGradient id="shade"><stop stop-color="#131410" stop-opacity=".92"/><stop offset=".55" stop-color="#18201c" stop-opacity=".1"/><stop offset="1" stop-color="#101410" stop-opacity=".54"/></linearGradient>
+  </defs>
+  <path fill="url(#haze)" d="M0 0h340v92H0z"/>
+  <circle cx="184" cy="36" r="16" fill="#e9c375" opacity=".64"/>
+  <path fill="#496c61" d="M0 43L46 21 79 48 96 36 114 48 126 42 140 50 154 46 162 49 176 37 185 41 202 21 208 28 214 25 232 47 255 35 273 44 308 19 340 47V77H0Z"/>
+  <path fill="#2a4a42" d="M0 46L18 24 25 28 37 16 42 26 53 29 68 41 81 37 103 55 119 47 138 57 158 54 174 45 181 49 209 38 232 55 256 41 266 45 286 31 299 38 313 28 340 50V80H0Z"/>
+  <path fill="#c0c9a1" opacity=".33" d="M77 50q49 9 112 4l-47 6 99-4-60 8-96-3z"/>
+  <path fill="#182c27" d="M0 17l20 19 10-4 9 9 14 2 12 11 16-5 28 12 14-2 26 7 38-7 13 2 17-8 19 1 28-16 6 4 17-17 8 6 16-13 7 9 22-16V87H0Z"/>
+  <path fill="none" stroke="#dcb970" stroke-width=".8" opacity=".7" d="M124 62l25 4 38-7 13 2 17-8 19 1 28-16 6 4 17-17 8 6 16-13M188 18l5 2 4-4m-1-4 3 1 3-3M180 25l3 1 3-3"/>
+  <path fill="#141410" d="M0 37l44 21 17-2 22 9 76 9 49-5 26 1 48-17 13 2 45-17V94H0Z"/>
+  <path fill="url(#shade)" d="M0 0h340v94H0z"/>
+ </svg>
+ <header>
+  <h1 class="pywebview-drag-region"><span class="stamp">弈</span>·牌序玉简</h1>
+  <span id="connection">图鉴</span>
+  <button id="dock" title="切换停靠方向"><svg width="14" height="14" viewBox="0 0 16 16"><path d="M1.5 2.5h13v11h-13zM10 3v10" fill="none" stroke="currentColor"/><path d="M11 4h2v8h-2z" fill="currentColor"/></svg><span>靠右</span></button>
+  <button id="close" aria-label="关闭悬浮窗">×</button>
+ </header>
+ <div id="offline"><select id="sect" aria-label="门派"></select><select id="job" aria-label="副职"></select></div>
+ <div class="status" hidden><span id="round"></span><span id="group"></span><span id="chance"></span></div>
+ <div class="divider"><svg width="37" height="9"><path d="M0 4.5h10l4-3 4.5 3-4.5 3-4-3m8.5 0 4.5-3 4 3-4 3-4.5-3M27 4.5h10" stroke="currentColor" fill="none"/></svg></div>
+ <div class="toolbar">
+  <button id="autoToggle" aria-controls="autoDrawer" aria-expanded="false" title="按境界自动切换目标预设"><span>境变自动</span></button>
+  <button id="new">+存预设</button>
+  <button id="shareToggle" aria-controls="shareDrawer" aria-expanded="false">导入/导出</button>
+  <button id="clear">清空★</button>
+ </div>
+ <section id="shareDrawer" hidden aria-label="分享码">
+  <div class="share-head"><h2>分享码</h2><span>导出后自动复制</span></div>
+  <div class="exports">
+   <button id="copyAll">复制全部导出码</button>
+   <button id="copyRoute">复制当前路线</button>
+   <button id="copyStars">复制当前★</button>
+  </div>
+  <textarea id="preview" rows="3" spellcheck="false" readonly aria-label="导出码预览" placeholder="导出码预览 · YXP1:…"></textarea>
+  <form id="importForm">
+   <textarea id="importCode" rows="2" aria-label="粘贴导入码" spellcheck="false" placeholder="在这里粘贴 YXP1:…"></textarea>
+   <div class="share-head">
+    <label><input id="overwrite" type="checkbox" checked>覆盖同名预设和路线</label>
+    <button id="importBtn">解析并导入</button>
+   </div>
+  </form>
+ </section>
+ <section id="autoDrawer" hidden>
+  <div class="route-head">
+   <select id="routeSelect" aria-label="选择修炼路线"></select>
+   <button id="routeNew" type="button">+路线</button>
+   <button id="routeDel" class="del" type="button" title="删除当前路线">删</button>
+   <button id="routeEnable" type="button">已关闭</button>
+  </div>
+  <form id="routeForm" hidden>
+   <input id="routeName" placeholder="路线名（如：云剑登仙）" maxlength="24" required aria-label="路线名">
+   <button>创建</button><button type="button" id="routeCancel">取消</button>
+  </form>
+  <div id="stageRows"></div>
+  <div class="route-foot">
+   <span id="routeHint">突破到新境界时自动切预设</span>
+   <button id="routeApplyNow" type="button">立即套用本境</button>
+  </div>
+ </section>
+ <div class="line">
+  <button id="prev" aria-label="上一页预设"><svg width="12" height="18"><use href="#arrow"/></svg></button>
+  <div id="scroll" aria-label="预设卷轴"></div>
+  <button id="next" aria-label="下一页预设"><svg width="12" height="18"><use href="#arrow"/></svg></button>
+ </div>
+ <form id="save" hidden>
+  <input id="presetName" placeholder="预设名（同名覆盖）" maxlength="24" required aria-label="预设名称">
+  <button>保存</button><button type="button" id="cancel">取消</button>
+ </form>
+ <section id="reco" hidden><strong></strong><p></p></section>
+ <div class="search">
+  <svg width="16" height="16" viewBox="0 0 18 18" stroke="currentColor" stroke-width="1.5" fill="none"><circle cx="7.5" cy="7.5" r="5.5"/><path d="m12 12 5 5"/></svg>
+  <input type="search" id="search" placeholder="搜牌名，点★定目标…" autocomplete="off" aria-label="搜牌名">
+  <button id="clearSearch" hidden aria-label="清除搜索">×</button>
+ </div>
+ <nav class="tabs" aria-label="筛选牌池">
+  <button data-filter="all" aria-pressed="true">全部</button><button data-filter="star">★目标 <span id="stars"></span></button>
+  <button data-filter="sect">门派</button><button data-filter="side">副职</button>
+ </nav>
+ <div class="legend"><span id="total"></span><span id="columns"></span></div>
+ <div id="list"><p class="empty">正在载入图鉴…</p></div>
+ <footer></footer><div id="notice" role="status" hidden></div>
+</main>
+<script>
+'use strict'
+document.querySelector('.pywebview-drag-region')?.addEventListener('mousedown', e => {
+  if (e.button === 0 && !e.target.closest('button,input,select,textarea,a,[contenteditable]'))
+    window.chrome?.webview?.postMessage('drag')
+})
+const $ = id => document.getElementById(id)
+const pct = p => p > 0 && p < .001 ? '<0.1%' : (100*p).toFixed(1)+'%'
+const phase = ['','炼','筑','金','元','化']
+let catalog, presets = [], routeState = {enabled:false, active_route:'', routes:[]}, live = {}, filter = 'all', targets = new Map()
+let pending = Promise.resolve(), revision = 0, lastLive, noticeTimer, previousSect, lastAutoKey = ''
+const currentSect = () => live.connected ? catalog.sects[live.sect_id-1] : catalog.sects.find(g => g.id === $('sect').value)
+const currentJob = () => live.connected ? catalog.side_jobs[live.career_id-1] : catalog.side_jobs.find(g => g.id === $('job').value)
+function key(name) {
+  const normalized = String(name).replaceAll('·','•')
+  return Object.hasOwn(catalog.aliases, normalized) ? catalog.aliases[normalized] : normalized
+}
+function element(tag, cls, text) {
+  const el = document.createElement(tag)
+  el.className = cls
+  if (text !== undefined) el.textContent = text
+  return el
+}
+function notice(text) {
+  clearTimeout(noticeTimer)
+  $('notice').textContent = text
+  $('notice').hidden = false
+  noticeTimer = setTimeout(() => $('notice').hidden = true, 2400)
+}
+async function request(url, body) {
+  const r = await fetch('/api/'+url, body === undefined ? {} : {
+    method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)
+  })
+  const data = await r.json()
+  if (!r.ok) throw Error(data.error || '连接失败')
+  return data
+}
+function select(names) {
+  targets = new Map(names.map(name => [key(name),name]))
+}
+function sync(names) {
+  select(names)
+  const version = ++revision
+  const values = [...targets.values()]
+  render()
+  // Serialize quick star clicks. Do not let an older response replace a newer edit.
+  pending = pending.then(() => request('live-targets',values)).catch(async err => {
+    if (version !== revision) return
+    notice('目标未同步 · '+err.message)
+    try {
+      const stored = await request('live-targets')
+      if (version === revision) { select(stored); render() }
+    } catch { notice('目标未同步，请检查本地服务') }
+  })
+}
+let armed, disarmTimer
+function disarm() {
+  clearTimeout(disarmTimer)
+  if (!armed) return
+  armed.button.classList.remove('armed')
+  armed.button.textContent = armed.label
+  armed = null
+}
+function confirmed(button, label='确认删除') {
+  const yes = armed?.button === button
+  disarm()
+  if (yes) return true
+  armed = {button,label:button.textContent}
+  button.textContent = label
+  button.classList.add('armed')
+  button.scrollIntoView({block:'nearest',inline:'nearest'})
+  disarmTimer = setTimeout(disarm,3000)
+  return false
+}
+let stripKey, chosenPreset
+function renderPresets() {
+  const group = currentSect()?.id
+  const signature = JSON.stringify([group,presets,[...targets.keys()],chosenPreset])
+  if (signature === stripKey) return
+  stripKey = signature
+  const strip = $('scroll')
+  const wrap = strip.parentElement
+  const offset = group === previousSect ? strip.scrollLeft : 0
+  previousSect = group
+  const sorted = [...presets].sort((a,b) => Number(b.sect === group)-Number(a.sect === group))
+  wrap.hidden = sorted.length === 0
+  if (!sorted.length) {
+    strip.replaceChildren()
+    return
+  }
+  const frag = document.createDocumentFragment()
+  // Several realms may intentionally use identical targets.
+  const matches = sorted.filter(p => p.cards.length === targets.size && p.cards.every(n => targets.has(key(n))))
+  const selected = matches.find(p => p.name === chosenPreset) || matches[0]
+  for (const preset of sorted) {
+    const active = preset === selected
+    const chip = element('div','chip'+(preset.sect===group?' local':'')+(active?' selected':''))
+    const apply = element('button','apply',preset.name)
+    apply.title = preset.cards.join('、')
+    apply.setAttribute('aria-pressed',active)
+    apply.onclick = () => {
+      if (active) { filter = 'all'; sync([]); return }
+      chosenPreset = preset.name
+      if (!live.connected) $('sect').value = preset.sect
+      $('search').value = ''
+      $('list').scrollTop = 0
+      filter = 'star'
+      sync(preset.cards)
+    }
+    chip.append(apply)
+    if (!preset.builtin) {
+      const remove = element('button','remove','×')
+      remove.title = '删除预设「'+preset.name+'」'
+      remove.setAttribute('aria-label',remove.title)
+      remove.onclick = async () => {
+        const bound = routeState.routes.some(r => Object.values(r.stages).includes(preset.name))
+        if (!confirmed(remove, bound ? '解绑并删除' : '确认删除')) return
+        await updatePreset({action:'delete', name:preset.name})
+      }
+      chip.append(remove)
+    }
+    frag.append(chip)
+  }
+  strip.replaceChildren(frag)
+  strip.scrollLeft = offset
+  if (chosenPreset) strip.querySelector('.selected')?.scrollIntoView({block:'nearest',inline:'nearest'})
+}
+async function updatePreset(data) {
+  try {
+    const result = await request('presets',data)
+    presets = result.presets
+    if (result.routes) routeState = result.routes
+    if (data.action === 'save') chosenPreset = data.name
+    renderPresets()
+    renderRoutes()
+    if (data.action === 'save') {
+      $('save').hidden = true
+      $('presetName').value = ''
+      const chip = [...document.querySelectorAll('.apply')].find(el => el.textContent === data.name)
+      chip?.scrollIntoView({block:'nearest',inline:'nearest'})
+      notice('已保存「'+data.name+'」')
+    } else notice(result.routes ? '预设已删除，关联境界改为保持不变' : '预设已删除')
+    return true
+  } catch(err) { notice(err.message) }
+}
+function renderHeader() {
+  const online = live.connected
+  const sect = currentSect(), job = currentJob()
+  $('offline').hidden = online
+  document.querySelector('.status').hidden = !online
+  $('connection').classList.toggle('live',online)
+  $('connection').textContent = online ? '实况' : '图鉴'
+  $('columns').textContent = online ? '概率 ↓  ｜  张数' : '初始张数'
+  const footer = document.querySelector('footer')
+  $('reco').hidden = true
+  if (!online) {
+    footer.textContent = '离线图鉴 · 开启游戏内「换牌牌库数量」后同步'
+    return
+  }
+  $('round').textContent = '第 '+live.round+' 轮 · '+catalog.phase_labels[live.phase-1]
+  $('group').textContent = [sect?.label,job?.label].filter(Boolean).join(' / ')
+  $('chance').textContent = (live.is_first_exchange?'首换 · ':'')+'余 '+live.replace_chance+' 次'
+  footer.textContent = '门派 '+pct(live.sect_select_prob || 0)+' · '+live.sect_remaining+' 张　｜　副职 '+pct(live.side_select_prob || 0)+' · '+live.side_remaining+' 张'
+  const best = live.recommended_id > 0 && live.hand_advice?.find(row => row.out_id === live.recommended_id)
+  if (!best) return
+  if (targets.size > 0 && (targets.has(key(best.out_card)) || targets.has(String(best.out_id)))) return
+  const targeted = targets.size > 0
+  const rate = targeted ? best.target_probability : best.current_phase_probability
+  const gain = targeted ? best.delta_vs_worst : rate - Math.min(...live.hand_advice.map(a => a.current_phase_probability))
+  $('reco').hidden = false
+  $('reco').querySelector('strong').textContent = '✦ 建议换出「'+best.out_card+'」'
+  const detail = gain > 0.00005
+    ? [(targeted?'目标命中 ':'本境命中 ')+pct(rate)+'　相比最差 ', element('b','','+'+(100*gain).toFixed(2)+' 个百分点')]
+    : [(targeted?'目标命中 ':'本境命中 ')+pct(rate)+(live.hand_advice.length===1?'　（仅余此非目标手牌）':'　（同等命中率）')]
+  $('reco').querySelector('p').replaceChildren(...detail)
+}
+function renderList() {
+  for (const button of document.querySelectorAll('[data-filter]'))
+    button.setAttribute('aria-pressed',button.dataset.filter === filter)
+  $('stars').textContent = targets.size || ''
+  $('clear').disabled = !targets.size
+  $('copyStars').disabled = !targets.size
+  $('clearSearch').hidden = !$('search').value
+  const q = $('search').value.trim().replaceAll(/[·•\s]/g,'')
+  let rows = live.connected ? live.card_probs.slice() :
+    [currentSect(),currentJob()].flatMap((g,i) => (g?.cards || []).map(c => ({...c,deck:i?'side':'sect',remaining:c.initial_copies})))
+  const marked = c => targets.has(key(c.name)) || targets.has(String(c.id))
+  if (filter === 'star') {
+    const present = new Set(rows.flatMap(c => [key(c.name),String(c.id)]))
+    for (const [k,name] of targets)
+      if (!present.has(k)) rows.push({name:String(name),outside:true})
+  }
+  rows = rows.filter(c => {
+    if (filter === 'star' && !marked(c)) return false
+    if (['side','sect'].includes(filter) && c.deck !== filter) return false
+    if (!q) return true
+    const aliases = Object.keys(catalog.aliases).filter(alias => key(alias) === key(c.name))
+    return [c.name,key(c.name),...aliases].some(n => n.replaceAll(/[·•\s]/g,'').includes(q))
+  })
+  $('total').textContent = '牌名 · '+rows.length+' 种'
+  const peak = Math.max(.000001, ...rows.map(c => c.order_prob || 0))
+  const frag = document.createDocumentFragment()
+  for (const c of rows) {
+    const locked = c.unlocked === false
+    const star = marked(c)
+    const row = element('button','row'+(locked?' locked':'')+(c.outside?' outside':''))
+    row.setAttribute('aria-pressed',star)
+    row.title = c.outside ? '当前牌池没有这张牌，点击移除目标' :
+      (c.deck==='side'?'副职':'门派')+' · '+catalog.phase_labels[c.phase-1]+' · '+c.name+
+      (c.front_removed?' · 已从前部移除 '+c.front_removed+' 张':'')
+    if (c.count_source === 'initial') row.title += ' · 官方未列出，按初始张数推算'
+    if (c.count_source === 'live') row.title += ' · 官方剩余张数'
+    row.append(element('span','star',star?'★':'☆'))
+    if (c.phase) row.append(element('span','realm p'+c.phase,phase[c.phase]))
+    row.append(element('span','name',c.name))
+    if (c.front_removed) row.append(element('span','tag','压底'))
+    if (c.conditional || c.mutated_from) row.append(element('span','tag',c.conditional?'条件':'变异'))
+    let label = ''
+    if (c.outside) label = '池外'
+    else if (locked) label = '未解锁'
+    else if (live.connected) label = pct(c.order_prob)
+    row.append(element('span','prob',label),element('span','count',c.outside?'—':c.remaining+'张'))
+    if (c.order_prob > 0) {
+      const bar = element('i','filament')
+      bar.style.width = (c.order_prob/peak*100)+'%'
+      row.append(bar)
+    }
+    row.onclick = () => {
+      const next = new Map(targets)
+      if (star) { next.delete(key(c.name)); next.delete(String(c.id)) }
+      else next.set(key(c.name), c.name)
+      sync([...next.values()])
+    }
+    frag.append(row)
+  }
+  if (!rows.length) frag.append(element('p','empty',q?'没有匹配的牌':filter==='star'?'点击牌名旁的 ☆，标记目标牌':'尚未选择副职'))
+  $('list').replaceChildren(frag)
+}
+function activeRoute() {
+  return routeState.routes.find(r => r.name === routeState.active_route) || null
+}
+function renderRoutes() {
+  disarm()
+  const active = activeRoute()
+  $('copyRoute').disabled = !active
+  $('routeEnable').disabled = !active
+  const on = routeState.enabled && !!active
+  $('autoToggle').classList.toggle('on', on)
+  const label = on ? '境变·'+active.name : '境变自动'
+  $('autoToggle').querySelector('span').textContent = label
+  $('autoToggle').title = on ? label : '按境界自动切换目标预设'
+  $('routeEnable').classList.toggle('on', routeState.enabled)
+  $('routeEnable').textContent = routeState.enabled ? '自动:开' : '自动:关'
+
+  const sel = $('routeSelect')
+  sel.replaceChildren()
+  if (!routeState.routes.length) {
+    sel.add(new Option('暂无路线，请点 +路线 新建', ''))
+  } else {
+    if (!active) sel.add(new Option('请选择路线',''))
+    for (const r of routeState.routes) sel.add(new Option(r.name, r.name))
+    sel.value = active?.name || ''
+  }
+  $('routeDel').disabled = !active
+  $('routeApplyNow').disabled = !active
+
+  const box = $('stageRows')
+  box.replaceChildren()
+  if (!active) {
+    $('routeHint').textContent = '先新建路线，再给 5 个境界分别绑预设'
+    return
+  }
+  $('routeHint').textContent = on ? '突破至新境界将自动切换目标★' : '开启右侧「自动:开」后生效'
+  for (let p = 1; p <= 5; p++) {
+    const row = element('div', 'stage-row')
+    row.append(element('span', 'realm p'+p, phase[p]))
+    const pick = document.createElement('select')
+    pick.setAttribute('aria-label', catalog.phase_labels[p-1]+'预设')
+    pick.add(new Option('— 保持不变 —', ''))
+    pick.add(new Option('（清空目标）', '__clear__'))
+    for (const pr of presets) pick.add(new Option(pr.name + ' ('+pr.cards.length+'张)', pr.name))
+    const curVal = active.stages?.[String(p)] || ''
+    if (curVal && ![...pick.options].some(o => o.value === curVal)) pick.add(new Option(curVal+' (已删)', curVal))
+    pick.value = curVal
+    pick.onchange = () => {
+      const stages = {...active.stages, [String(p)]: pick.value}
+      saveRoute({action:'save', name:active.name, sect:active.sect || currentSect()?.id || '', stages})
+    }
+    const snapBtn = element('button', '', '存当前★')
+    snapBtn.type = 'button'
+    snapBtn.title = '把当前标星的目标牌存为预设并绑定到'+catalog.phase_labels[p-1]
+    snapBtn.onclick = async () => {
+      if (!targets.size) return notice('请先用 ☆ 标记目标牌')
+      const pname = [...active.name].slice(0,22).join('') + '·' + phase[p]
+      if (!await updatePreset({action:'save', name:pname, sect:currentSect()?.id, cards:[...targets.values()]})) return
+      const stages = {...active.stages, [String(p)]: pname}
+      if (!await saveRoute({action:'save', name:active.name, sect:active.sect || currentSect()?.id || '', stages})) return
+      notice('已绑定「'+catalog.phase_labels[p-1]+' → '+pname+'」')
+    }
+    row.append(pick, snapBtn)
+    box.append(row)
+  }
+}
+async function saveRoute(payload) {
+  if ($('autoDrawer').inert) return false
+  $('autoDrawer').inert = true
+  try {
+    const res = await request('routes', payload)
+    routeState = {enabled:res.enabled, active_route:res.active_route, routes:res.routes}
+    return true
+  } catch(err) { notice(err.message) }
+  finally { $('autoDrawer').inert = false; renderRoutes() }
+}
+function applyRouteForPhase(p, silent) {
+  const active = activeRoute()
+  if (!active) return false
+  const binding = active.stages?.[String(p)] || ''
+  if (!binding) return false
+  if (binding === '__clear__') {
+    sync([])
+    if (!silent) notice('境变自动：'+catalog.phase_labels[p-1]+' → 清空目标')
+    return true
+  }
+  const pr = presets.find(x => x.name === binding)
+  if (!pr) return false
+  chosenPreset = pr.name
+  sync(pr.cards)
+  if (!silent) notice('境变自动：'+catalog.phase_labels[p-1]+' → 「'+pr.name+'」')
+  return true
+}
+function render() { renderHeader(); renderPresets(); renderList() }
+let nextCatalog = 0, failures = 0
+async function poll() {
+  try {
+    if (!catalog) {
+      const [data,saved,rts] = await Promise.all([request('catalog'),request('presets'),request('routes')])
+      catalog = data
+      presets = saved.presets
+      routeState = rts
+      select(saved.active_targets)
+      renderRoutes()
+      for (const [id,groups] of [['sect',data.sects],['job',data.side_jobs]])
+        for (const group of groups) $(id).add(new Option(group.label,group.id))
+    } else if (!catalog.season_live && Date.now() >= nextCatalog) {
+      nextCatalog = Date.now() + 3000
+      const fresh = await request('catalog')
+      if (fresh.season_live) { catalog = fresh; render() }
+    }
+    const state = await request('live')
+    failures = 0
+    if (state.connected && state.phase >= 1) {
+      const autoKey = String(state.begin_ts || 0) + ':' + String(state.phase)
+      if (autoKey !== lastAutoKey) {
+        lastAutoKey = autoKey
+        if (routeState.enabled) applyRouteForPhase(state.phase, false)
+      }
+    } else if (!state.connected) {
+      lastAutoKey = ''
+    }
+    const signature = JSON.stringify(state)
+    if (signature !== lastLive) {
+      if (!!state.connected !== !!live.connected || state.begin_ts !== live.begin_ts) $('list').scrollTop = 0
+      live = state
+      render()
+      lastLive = signature
+    }
+  } catch(err) {
+    if (++failures < 2 && catalog) return
+    if (catalog && live.connected) { live = {connected:false}; render() }
+    lastLive = null
+    $('connection').textContent = '断开'
+    if (!catalog) $('list').textContent = '正在重连本地服务…'
+    console.warn(err.message)
+  } finally { setTimeout(poll,550) }
+}
+$('search').oninput = () => { if(catalog) renderList(); $('list').scrollTop = 0 }
+$('sect').onchange = $('job').onchange = () => { render(); $('list').scrollTop = 0 }
+for (const btn of document.querySelectorAll('[data-filter]')) btn.onclick = () => {
+  filter = btn.dataset.filter
+  if (catalog) renderList()
+  $('list').scrollTop = 0
+}
+$('clear').onclick = () => {filter='all'; sync([])}
+function drawer(id) {
+  disarm()
+  if (document.activeElement.closest('#autoDrawer,#shareDrawer,#save')) document.activeElement.blur()
+  $('routeForm').hidden = true
+  $('save').hidden = id !== 'save'
+  for (const kind of ['auto','share']) {
+    const open = id === kind
+    $(kind+'Drawer').hidden = !open
+    $(kind+'Toggle').setAttribute('aria-expanded',open)
+  }
+}
+for (const kind of ['auto','share'])
+  $(kind+'Toggle').onclick = () => drawer($(kind+'Drawer').hidden ? kind : '')
+$('routeSelect').onchange = () => saveRoute({action:'select', name:$('routeSelect').value})
+$('routeEnable').onclick = () => saveRoute({action:'toggle', enabled:!routeState.enabled})
+$('routeNew').onclick = () => { $('routeForm').hidden = false; $('routeName').focus() }
+$('routeCancel').onclick = () => { $('routeForm').hidden = true }
+$('routeForm').onsubmit = async e => {
+  e.preventDefault()
+  const name = $('routeName').value.trim()
+  if (!name) return
+  if (routeState.routes.some(r => r.name === name)) return notice('路线已存在，请另取名称')
+  if (!await saveRoute({action:'save', name, sect:currentSect()?.id || '', stages:{}})) return
+  $('routeForm').hidden = true
+  $('routeName').value = ''
+  notice('已新建路线「'+name+'」')
+}
+$('routeDel').onclick = async () => {
+  const active = activeRoute()
+  if (!active) return
+  if (!confirmed($('routeDel'))) return
+  if (!await saveRoute({action:'delete', name:active.name})) return
+  notice('路线已删除')
+}
+$('routeApplyNow').onclick = () => {
+  const p = live.connected ? live.phase : 1
+  if (!applyRouteForPhase(p, false)) notice('当前境界未绑定预设')
+}
+$('new').onclick = () => {
+  if (!targets.size) return notice('请先用 ☆ 标记目标牌')
+  if (!$('save').hidden) return drawer('')
+  drawer('save')
+  $('presetName').focus()
+}
+$('cancel').onclick = () => $('save').hidden = true
+$('save').onsubmit = e => {
+  e.preventDefault()
+  updatePreset({action:'save',name:$('presetName').value.trim(),sect:currentSect()?.id,cards:[...targets.values()]})
+}
+$('prev').onclick = () => $('scroll').scrollBy({left:-200,behavior:'smooth'})
+$('next').onclick = () => $('scroll').scrollBy({left:200,behavior:'smooth'})
+$('scroll').onwheel = e => { if (e.deltaY) {e.preventDefault(); $('scroll').scrollLeft += e.deltaY} }
+$('dock').onclick = async () => {
+  const left = $('dock').classList.toggle('left')
+  $('dock').querySelector('span').textContent = left?'靠左':'靠右'
+  await window.pywebview?.api.set_dock_side(left?'left':'right')
+}
+$('close').onclick = () => window.pywebview ? window.pywebview.api.close_window() : window.close()
+function clearSearch() {
+  $('search').value = ''
+  $('search').oninput()
+  $('search').focus()
+}
+$('clearSearch').onclick = clearSearch
+document.addEventListener('keydown',e => {
+  if (e.defaultPrevented || e.isComposing || e.ctrlKey || e.altKey || e.metaKey) return
+  if (e.key === '/' && !e.target.matches('input,textarea:not([readonly]),select,[contenteditable]')) {
+    e.preventDefault()
+    $('search').focus()
+    $('search').select()
+  } else if (e.key === 'Escape') {
+    e.preventDefault()
+    if (armed) disarm()
+    else if (!$('routeForm').hidden) $('routeCancel').click()
+    else if (e.target === $('search') && $('search').value) clearSearch()
+    else if (![$('save'), $('autoDrawer'), $('shareDrawer')].every(n => n.hidden)) drawer('')
+    else if ($('search').value) clearSearch()
+    else e.target.blur()
+  } else if (e.key === 'Enter' && e.target === $('importCode')) {
+    e.preventDefault()
+    $('importForm').requestSubmit()
+  }
+})
+async function copyShare(scope) {
+  const preview = $('preview')
+  try {
+    if (scope === 'targets') await pending
+    const name = scope === 'route' ? activeRoute()?.name : '当前目标'
+    const result = await request('share/export',{scope,name,sect:currentSect()?.id})
+    preview.value = result.code
+    try { await navigator.clipboard.writeText(result.code) }
+    catch {
+      preview.focus()
+      preview.select()
+      try { if (!document.execCommand('copy')) throw Error() }
+      catch { return notice('已生成导出码，请选中后按 Ctrl+C 复制') }
+    }
+    notice('已复制 · '+result.preset_count+' 个预设、'+result.route_count+' 条路线')
+  } catch(err) { notice(err.message) }
+}
+$('copyAll').onclick = () => copyShare('all')
+$('copyRoute').onclick = () => copyShare('route')
+$('copyStars').onclick = () => copyShare('targets')
+$('preview').onclick = () => $('preview').select()
+$('importForm').onsubmit = async e => {
+  e.preventDefault()
+  const code = $('importCode').value.trim()
+  if (!code) return notice('请粘贴分享码')
+  if ($('importBtn').disabled) return
+  $('importBtn').disabled = true
+  try {
+    const result = await request('share/import',{code,overwrite:$('overwrite').checked})
+    presets = result.presets
+    routeState = result.routes
+    renderPresets()
+    renderRoutes()
+    $('importCode').value = ''
+    notice('成功导入 '+result.imported_presets+' 个预设、'+result.imported_routes+' 条路线')
+  } catch(err) { notice(err.message) }
+  finally { $('importBtn').disabled = false }
+}
+poll()
+</script>
+</body>
+</html>

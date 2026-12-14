@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0f1419"><title>弈仙牌 · 换牌推演台</title>
+<link rel="icon" href="data:,"><link rel="stylesheet" href="/style.css"><script defer src="/app.js"></script>
+</head>
+<body>
+<header><div class="brand"><span class="seal" aria-hidden="true">弈</span><div><small>弈仙牌</small><h1>换牌推演台</h1></div></div><div id="status" role="status">正在读取牌库…</div></header>
+<main>
+<section class="panel entry"><h2>对局状态与流水录入</h2>
+<div class="pair"><label>门派<select id="sect"></select></label><label>起始副职<select id="job"></select></label>
+<label>起始境界<select id="init"></select></label><label>剩余换牌次数<input id="chances" type="number" min="0" step="1" value="1"></label></div>
+<div class="switches"><label><input id="lin" type="checkbox">林小月</label><label><input id="first" type="checkbox">本轮首次换牌</label></div>
+<label>优先模式<select id="mode"><option value="none">普通换牌</option><option value="sect">优先门派</option><option value="side">优先副职</option><option value="phase">优先当前境界</option><option value="ji_chu_wan_quan">计出万全（首换优先当前境界）</option></select></label>
+<label id="ticketLabel" hidden>票面境界<select id="ticket"></select></label>
+<div class="subhead"><h3>录入流水</h3><button id="round">进入下一轮</button></div>
+<div class="tabs" aria-label="流水类型"><button data-tab="exchange">记录换牌</button><button data-tab="draw">发牌 / 抽牌</button><button data-tab="breakthrough">突破洗牌</button><button data-tab="other">封印 / 斩断 / 换副职</button></div>
+<div id="eventFields"></div><button class="primary full" id="addEvent">记录换牌</button>
+<div class="subhead"><h3>事件流水 <span id="count"></span></h3><div><button id="undo">撤销</button> <button id="reset">重置</button></div></div>
+<ol id="history"></ol>
+<button id="example" class="example full">加载示例：化神期前部移除效应</button></section>
+
+<section class="analysis"><div class="analysis-head"><div><h2>本次换牌概率预测</h2><p id="match">正在准备对局</p></div><label>准备换出的牌<select id="candidate"></select></label></div>
+<div class="metrics" id="metrics"></div>
+<div class="panel chart-panel"><div class="chart-head"><h3>各境界出率</h3><div class="legend"><span>牌序真实概率</span><span>均匀基线</span></div></div><div id="chart"></div></div>
+<div class="panel pool"><div class="subhead"><h3>牌池明细 <span id="poolCount"></span></h3></div>
+<div class="filters"><input id="search" type="search" placeholder="搜索牌名" aria-label="搜索牌名"><select id="deckFilter" aria-label="所属堆"><option value="">全部牌堆</option><option value="sect">门派堆</option><option value="side">副职堆</option><option value="generated">生成结果</option></select><select id="phaseFilter" aria-label="筛选境界"></select></div>
+<div class="scroll"><table><thead><tr><th>牌名</th><th>境界</th><th>所属堆</th><th>余牌</th><th>前部已移</th><th class="jade">牌序预测</th><th>均匀基线</th><th>差值¹</th></tr></thead><tbody id="pool"></tbody></table></div>
+<p class="foot">¹ 差值单位为百分点。点击牌名可设为准备换出的牌。</p></div></section>
+
+<section class="panel assist"><h2>换牌决策助手</h2>
+<label>当前手牌<select id="handPick"></select></label><div id="handChips" class="chips"></div>
+<label>目标想要的牌<select id="targetPick"></select></label><div id="targetChips" class="chips"></div>
+<div class="subhead"><h3>建议换出顺序</h3></div>
+<table class="ranking"><thead><tr><th>换出牌</th><th>目标命中率</th><th>当前境界</th></tr></thead><tbody id="advice"></tbody></table><p id="adviceHint" class="empty"></p>
+</section>
+</main><div id="toast" role="alert" hidden></div>
+</body></html>

@@ -1,0 +1,462 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using Proto;
+using UnityEngine;
+
+namespace YxDrawPredict
+{
+    public sealed class HandCardRef
+    {
+        public RectTransform Rt;
+        public int BaseId;
+    }
+
+    public sealed class SeasonPoolCard
+    {
+        public int BaseId;
+        public string Name;
+        public int Phase;
+        public bool IsSideJob;
+        public int GroupId;
+        public int InitialCopies;
+    }
+
+    public sealed class LiveSnapshot
+    {
+        public long BeginTs;
+        public int SectId, CareerId;
+        public int SectInitial, SideInitial;
+        public int Round;
+        public int Phase;
+        public int ReplaceChance;
+        public IntSet ReportedIds;
+        public IntIntMap SectCounts;
+        public IntIntMap SideCounts;
+        public List<HandCardRef> HandCards;
+        public List<SeasonPoolCard> PoolCatalog;
+
+        static bool SameCounts(IntIntMap a, IntIntMap b)
+        {
+            if (a.Count != b.Count) return false;
+            for (int i = 0; i < a.Count; i++)
+                if (!b.Contains(a.KeyAt(i)) || a.ValAt(i) != b.GetOrZero(a.KeyAt(i))) return false;
+            return true;
+        }
+
+        static bool SameCatalog(List<SeasonPoolCard> a, List<SeasonPoolCard> b)
+        {
+            if (a == b) return true;
+            if (a == null || b == null || a.Count != b.Count) return false;
+            for (int i = 0; i < a.Count; i++)
+            {
+                SeasonPoolCard x = a[i], y = b[i];
+                if (x.BaseId != y.BaseId || x.Name != y.Name || x.Phase != y.Phase ||
+                    x.InitialCopies != y.InitialCopies || x.IsSideJob != y.IsSideJob) return false;
+            }
+            return true;
+        }
+
+        public bool SameInputs(LiveSnapshot other)
+        {
+            if (other == null || HandCards == null || other.HandCards == null ||
+                !SameCatalog(PoolCatalog, other.PoolCatalog) || BeginTs != other.BeginTs || Round != other.Round ||
+                SectId != other.SectId || CareerId != other.CareerId || Phase != other.Phase ||
+                ReplaceChance != other.ReplaceChance || HandCards.Count != other.HandCards.Count ||
+                ReportedIds.Count != other.ReportedIds.Count || !SameCounts(SectCounts, other.SectCounts) || !SameCounts(SideCounts, other.SideCounts))
+                return false;
+            for (int i = 0; i < ReportedIds.Count; i++)
+                if (!other.ReportedIds.Contains(ReportedIds.At(i))) return false;
+            for (int i = 0; i < HandCards.Count; i++)
+                if (HandCards[i] == null || other.HandCards[i] == null ||
+                    HandCards[i].BaseId != other.HandCards[i].BaseId)
+                    return false;
+            return true;
+        }
+    }
+
+    /// <summary>
+    /// Reads live game state from DeckCardCountItem, BattleManager, CardPanel, CardFactory,
+    /// and the current season's exact card pool from ConfigManager.GetCardConfigs.
+    /// </summary>
+    public sealed class GameBridge
+    {
+        static readonly string[] NoPoolRemoveNames = { "练笔", "以画入道", "触类旁通", "妙笔生花", "融汇宝珠" };
+        static readonly string[] ThreeCopyNames = { "洗髓丹", "锻体玄丹", "悟道丹" };
+
+        int _cachedSeason = int.MinValue;
+        int _cachedSect = -1;
+        int _cachedCareer = -1;
+        List<SeasonPoolCard> _cachedCatalog;
+
+        static bool IsNoPoolRemove(string name)
+        {
+            if (name == null) return false;
+            for (int i = 0; i < NoPoolRemoveNames.Length; i++)
+                if (name == NoPoolRemoveNames[i]) return true;
+            return false;
+        }
+
+        static int InitialCopiesFor(string name, int phase)
+        {
+            if (name != null)
+            {
+                for (int i = 0; i < ThreeCopyNames.Length; i++)
+                    if (name == ThreeCopyNames[i]) return 3;
+            }
+            return phase >= 5 ? 6 : 8;
+        }
+
+        public static int BaseId(int cardId)
+        {
+            try { return CardFactory.GetBaseCardId(cardId); }
+            catch (Exception) { return cardId; }
+        }
+
+        public static CardInfo LookupCardInfo(int baseId)
+        {
+            try
+            {
+                CardConfig cc = CardFactory.FindCardConfig(baseId);
+                if (cc == null) return null;
+                int career = (int)cc.career;
+                bool isSide = career >= 1 && career <= 7 && !((int)cc.sect >= 1 && (int)cc.sect <= 4);
+                int phase = (int)cc.level;
+                if (phase < 1) phase = 1;
+                if (phase > 5) phase = 5;
+                string nm = cc.name;
+                if (nm == null) nm = baseId.ToString(CultureInfo.InvariantCulture);
+                return new CardInfo
+                {
+                    BaseId = baseId,
+                    Name = nm,
+                    Phase = phase,
+                    IsSideJob = isSide,
+                    NoPoolRemove = IsNoPoolRemove(nm)
+                };
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+        }
+
+        public bool SeasonReady()
+        {
+            try { if (BattleManager.Instance != null) return true; }
+            catch (Exception) { }
+            try { return (int)OpenManager.seasonMec > 0; }
+            catch (Exception) { return false; }
+        }
+
+        public List<SeasonPoolCard> LoadAllSeasonCards()
+        {
+            var list = new List<SeasonPoolCard>();
+            var seen = new IntSet();
+            try
+            {
+                List<CardConfig> configs = ConfigManager.GetCardConfigs((SeasonMechanismType)(-1), false);
+                if (configs == null || configs.Count == 0)
+                    configs = ConfigManager.GetCardConfigs(SeasonManager.currentModeSeasonMec, false);
+                if (configs == null) return list;
+
+                for (int i = 0; i < configs.Count; i++)
+                {
+                    CardConfig c = configs[i];
+                    if (c == null || c.rarity != 0 || c.hidden || c.obsolete) continue;
+                    int phase = (int)c.level;
+                    if (phase < 1 || phase > 5) continue;
+                    int sect = (int)c.sect;
+                    int career = (int)c.career;
+                    bool isSect = sect >= 1 && sect <= 4;
+                    bool isSide = career >= 1 && career <= 7 && !isSect;
+                    if (!isSect && !isSide) continue;
+
+                    int id = InitialPool.CountKey(BaseId(c.id));
+                    if (!seen.Add(id)) continue;
+
+                    string nm = c.name != null ? c.name : id.ToString(CultureInfo.InvariantCulture);
+                    list.Add(new SeasonPoolCard
+                    {
+                        BaseId = id,
+                        Name = nm,
+                        Phase = phase,
+                        IsSideJob = isSide,
+                        GroupId = isSide ? career : sect,
+                        InitialCopies = InitialCopiesFor(nm, phase)
+                    });
+                }
+            }
+            catch (Exception) { return null; }
+            // A partial config load can already exceed 40 entries.
+            var groups = new IntSet();
+            for (int i = 0; i < list.Count; i++)
+                groups.Add(list[i].GroupId + (list[i].IsSideJob ? 4 : 0));
+            return groups.Count == 11 ? list : null;
+        }
+
+        List<SeasonPoolCard> LoadSeasonCatalog(int sectId, int careerId, CardMetaMap metaCache)
+        {
+            int season = 0;
+            try { season = (int)OpenManager.seasonMec; }
+            catch (Exception)
+            {
+                try { season = (int)SeasonManager.currentModeSeasonMec; } catch (Exception) { season = 0; }
+            }
+            if (_cachedCatalog != null && _cachedSeason == season && _cachedSect == sectId && _cachedCareer == careerId)
+                return _cachedCatalog;
+
+            var list = new List<SeasonPoolCard>();
+            var seen = new IntSet();
+            try
+            {
+                List<CardConfig> configs = ConfigManager.GetCardConfigs((SeasonMechanismType)(-1), false);
+                if (configs == null || configs.Count == 0)
+                    configs = ConfigManager.GetCardConfigs(SeasonManager.currentModeSeasonMec, false);
+                if (configs != null)
+                {
+                    for (int i = 0; i < configs.Count; i++)
+                    {
+                        CardConfig c = configs[i];
+                        if (c == null || c.rarity != 0 || c.hidden || c.obsolete) continue;
+                        int phase = (int)c.level;
+                        if (phase < 1 || phase > 5) continue;
+
+                        bool matchSect = (int)c.sect == sectId;
+                        bool matchCareer = careerId > 0 && (int)c.career == careerId && ((int)c.sect < 1 || (int)c.sect > 4);
+                        if (!matchSect && !matchCareer) continue;
+
+                        int id = InitialPool.CountKey(BaseId(c.id));
+                        if (!seen.Add(id)) continue;
+
+                        bool isSide = matchCareer && !matchSect;
+                        string nm = c.name != null ? c.name : id.ToString(CultureInfo.InvariantCulture);
+                        int copies = InitialCopiesFor(nm, phase);
+
+                        var entry = new SeasonPoolCard
+                        {
+                            BaseId = id,
+                            Name = nm,
+                            Phase = phase,
+                            IsSideJob = isSide,
+                            GroupId = isSide ? careerId : sectId,
+                            InitialCopies = copies
+                        };
+                        list.Add(entry);
+
+                        if (metaCache.GetOrNull(id) == null)
+                        {
+                            metaCache.Set(id, new CardInfo
+                            {
+                                BaseId = id,
+                                Name = nm,
+                                Phase = phase,
+                                IsSideJob = isSide,
+                                NoPoolRemove = IsNoPoolRemove(nm)
+                            });
+                        }
+                    }
+                }
+            }
+            catch (Exception) { list.Clear(); }
+
+            // Do not freeze a partial title-screen list for the whole match.
+            bool hasSide = careerId == 0;
+            for (int i = 0; i < list.Count && !hasSide; i++)
+                if (list[i].IsSideJob) hasSide = true;
+            if (list.Count >= 40 && hasSide)
+            {
+                _cachedSeason = season;
+                _cachedSect = sectId;
+                _cachedCareer = careerId;
+                _cachedCatalog = list;
+            }
+            return list;
+        }
+
+        static int CompleteFromCatalog(IntIntMap counts, IntSet reported, List<SeasonPoolCard> catalog, bool isSide, int phase)
+        {
+            int mass = 0;
+            for (int i = 0; i < catalog.Count; i++)
+            {
+                SeasonPoolCard c = catalog[i];
+                if (c.IsSideJob != isSide || c.Phase > phase) continue;
+                mass += c.InitialCopies;
+                if (!reported.Contains(c.BaseId) && counts.GetOrZero(c.BaseId) <= 0)
+                    counts.Set(c.BaseId, c.InitialCopies);
+            }
+            return mass;
+        }
+
+        static int CompleteFallback(IntIntMap counts, CardMetaMap meta, int group, int phase,
+                                    List<SeasonPoolCard> catalog)
+        {
+            int[] ids = InitialPool.Ids(group);
+            if (ids == null) return 0;
+            for (int i = 0; i < ids.Length; i++)
+            {
+                int id = ids[i];
+                CardInfo info = meta.GetOrNull(id);
+                if (info == null)
+                {
+                    info = LookupCardInfo(id);
+                    if (info == null) continue;
+                    meta.Set(id, info);
+                }
+                // The off-thread tracker also needs the initially unseen slots.
+                catalog.Add(new SeasonPoolCard {
+                    BaseId = id, Name = info.Name, Phase = info.Phase, IsSideJob = group > 4,
+                    GroupId = group > 4 ? group - 4 : group,
+                    InitialCopies = InitialCopiesFor(info.Name, info.Phase)
+                });
+            }
+            return InitialPool.Complete(counts, meta, group, phase);
+        }
+
+        public LiveSnapshot ReadLive(CardMetaMap metaCache)
+        {
+            BattleManager bm = null;
+            try { bm = BattleManager.Instance; } catch (Exception) { return null; }
+            if (bm == null) return null;
+            GameStatus gs = null;
+            try { gs = bm.currentGameStatus; } catch (Exception) { return null; }
+            if (gs == null || gs.beginTs == 0L) return null;
+            try
+            {
+                if (bm.isRealtimeSpectating || !DeckCardCountItem.isFeatureOpen)
+                    return null;
+            }
+            catch (Exception) { return null; }
+
+            BattlePanel bp = null;
+            CardPanel cp = null;
+            try
+            {
+                bp = ILRPanelBase.FindILRPanel<BattlePanel>();
+                cp = bp == null ? null : bp.FindILRSubPanel<CardPanel>();
+            }
+            catch (Exception) { return null; }
+            if (cp == null) return null;
+
+            DeckCardCountItem counter = null;
+            try
+            {
+                var area = cp.replaceArea;
+                if (area == null) return null;
+                counter = area.FindILRComponent<DeckCardCountItem>("DeckCardCountItem");
+            }
+            catch (Exception) { return null; }
+            if (counter == null || !counter.hasCountsData || counter.cardCountDict == null)
+                return null;
+
+            int phase = 1, sectId = 0, careerId = 0;
+            try
+            {
+                var mainPlayer = gs.GetMainPlayerData();
+                if (mainPlayer != null)
+                {
+                    phase = (int)mainPlayer.level;
+                    sectId = (int)mainPlayer.sect;
+                    careerId = (int)mainPlayer.career;
+                }
+            }
+            catch (Exception) { }
+            if (sectId < 1 || sectId > 4) return null;
+            if (careerId < 0 || careerId > 7) careerId = 0;
+            if (phase < 1) phase = 1;
+            if (phase > 5) phase = 5;
+
+            int chances = 0;
+            try
+            {
+                if (gs.playerPrivateData != null)
+                    chances = gs.playerPrivateData.replaceCardChance;
+            }
+            catch (Exception) { }
+
+            // Load current-season card catalog directly from the game's ConfigManager (cached per match/career).
+            List<SeasonPoolCard> catalog = LoadSeasonCatalog(sectId, careerId, metaCache);
+
+            var reported = new IntSet();
+            var sectCounts = new IntIntMap(64);
+            var sideCounts = new IntIntMap(32);
+
+            foreach (KeyValuePair<int, int> kv in counter.cardCountDict)
+            {
+                int id = InitialPool.CountKey(BaseId(kv.Key));
+                int cnt = kv.Value;
+                if (cnt < 0) cnt = 0;
+                CardInfo info = metaCache.GetOrNull(id);
+                if (info == null)
+                {
+                    info = LookupCardInfo(id);
+                    if (info == null) continue;
+                    metaCache.Set(id, info);
+                }
+                if (info.Phase > phase) continue;
+                reported.Add(id);
+                if (info.IsSideJob)
+                    sideCounts.Set(id, sideCounts.GetOrZero(id) + cnt);
+                else
+                    sectCounts.Set(id, sectCounts.GetOrZero(id) + cnt);
+            }
+
+            int sectInitial;
+            int sideInitial;
+            if (catalog.Count > 0)
+            {
+                sectInitial = CompleteFromCatalog(sectCounts, reported, catalog, false, phase);
+                sideInitial = careerId == 0 ? 0 : CompleteFromCatalog(sideCounts, reported, catalog, true, phase);
+            }
+            else
+            {
+                sectInitial = CompleteFallback(sectCounts, metaCache, sectId, phase, catalog);
+                sideInitial = careerId == 0 ? 0 : CompleteFallback(sideCounts, metaCache, 4 + careerId, phase, catalog);
+            }
+
+            var handCards = new List<HandCardRef>();
+            try
+            {
+                var rawHand = cp.GetHandCards();
+                if (rawHand != null)
+                {
+                    for (int i = 0; i < rawHand.Count; i++)
+                    {
+                        try
+                        {
+                            var item = rawHand[i];
+                            if (item == null || item.cardInfo == null || item.cardInfo.id <= 0) continue;
+                            int bid = InitialPool.CountKey(BaseId(item.cardInfo.id));
+                            if (metaCache.GetOrNull(bid) == null)
+                            {
+                                CardInfo ci = LookupCardInfo(bid);
+                                if (ci != null) metaCache.Set(bid, ci);
+                            }
+                            RectTransform rt = item.movableRT != null ? item.movableRT : item.transform as RectTransform;
+                            handCards.Add(new HandCardRef { Rt = rt, BaseId = bid });
+                        }
+                        catch (Exception) { /* A pooled card was destroyed during layout. */ }
+                    }
+                }
+            }
+            catch (Exception) { }
+
+            return new LiveSnapshot
+            {
+                BeginTs = gs.beginTs,
+                SectInitial = sectInitial,
+                SideInitial = sideInitial,
+                SectId = sectId,
+                CareerId = careerId,
+                Round = gs.round,
+                Phase = phase,
+                ReplaceChance = chances,
+                ReportedIds = reported,
+                SectCounts = sectCounts,
+                SideCounts = sideCounts,
+                HandCards = handCards,
+                PoolCatalog = catalog
+            };
+        }
+    }
+}

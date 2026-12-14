@@ -1,0 +1,17 @@
+{
+  "id": "com.yx.drawpredict",
+  "name": "换牌概率推演",
+  "version": "0.5.0",
+  "author": "yxp",
+  "description": "独立原生侧边牌序玉简，无需 Python。展示牌序概率与换牌推荐光圈，支持五境自动路线、预设和目标分享码导出导入。",
+  "sdkVersion": ">=1.0.0 <2.0.0",
+  "sandboxOnly": false,
+  "entry": "plugins/DrawPredict.dll",
+  "entryType": "YxDrawPredict.DrawPredictMod",
+  "natives": [
+    {
+      "name": "overlay",
+      "path": "native/YxDrawOverlay.dll"
+    }
+  ]
+}

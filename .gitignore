@@ -1,0 +1,40 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+
+# Personal player data & runtime state
+data/presets.json
+data/routes.json
+data/live_*.json
+data/live_reco.txt
+data/season_catalog.json
+
+# Large external datasets / third-party local caches
+data/shards/
+data/yisim_Localization.json
+data/yisim_card_info.js
+docs/PLAYER-GUIDE-*.txt
+启动悬浮窗.bat
+
+# .NET / MSVC build artifacts & unpacked mod assets
+mod/bin/
+mod/obj/
+mod/dist/
+mod/plugins/
+mod/native/
+mod/assets/
+mod/data/
+mod/sdk-bin/
+mod/refs/
+mod/tests/bin/
+mod/tests/obj/
+mod/native-src/OverlayHost/bin/
+mod/native-src/OverlayHost/obj/
+mod/native-src/OverlayHost.Tests/bin/
+mod/native-src/OverlayHost.Tests/obj/
+*.pdb
+*.user
+*.suo
+.vs/
