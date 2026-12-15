@@ -7,6 +7,7 @@ internal sealed class Api(Files files, Catalog catalog)
     readonly LiveSessionEngine live = new(catalog);
     byte[]? lastRaw, lastTargets;
     int? written;
+    string lastAutoKey = "";
     JsonArray Presets => files.Load("presets.json")?.AsArray() ?? [];
     JsonArray Targets => files.Load("live_targets.json")?.AsArray() ?? [];
     JsonObject PresetState() => new() { ["presets"]=Presets, ["active_targets"]=Targets };
@@ -19,6 +20,50 @@ internal sealed class Api(Files files, Catalog catalog)
             ["routes"]=raw?["routes"]?.DeepClone() ?? new JsonArray() };
     }
 
+    void ApplyAutoRoute(JsonObject raw)
+    {
+        if (raw["connected"].Bool() != true) { lastAutoKey = ""; return; }
+        long ts = raw.ContainsKey("begin_ts") ? long.Parse(raw["begin_ts"]!.ToString()) : 0;
+        int phase = Math.Clamp(raw["phase"].Int(1), 1, 5);
+        string key = $"{ts}:{phase}";
+        if (key == lastAutoKey) return;
+        lastAutoKey = key;
+        try
+        {
+            var rts = Routes();
+            if (rts["enabled"].Bool() != true) return;
+            string? activeName = rts["active_route"].Text();
+            if (string.IsNullOrEmpty(activeName)) return;
+            var route = rts["routes"]!.AsArray().OfType<JsonObject>()
+                .FirstOrDefault(r => r["name"].Text() == activeName);
+            string? stagePreset = route?["stages"]?[phase.ToString()].Text();
+            if (string.IsNullOrEmpty(stagePreset)) return;
+            if (stagePreset == Clear)
+            {
+                files.Write("live_targets.json", new JsonArray());
+                return;
+            }
+            var preset = Presets.OfType<JsonObject>().FirstOrDefault(p => p["name"].Text() == stagePreset);
+            if (preset?["cards"] is JsonArray cards)
+                files.Write("live_targets.json", cards.DeepClone());
+        }
+        catch (Exception e) when (e is not OutOfMemoryException) { }
+    }
+
+    public void SyncBackground()
+    {
+        try
+        {
+            var rawBytes = files.Read("live_raw.json");
+            if (rawBytes == null) return;
+            var targetBytes = files.Read("live_targets.json");
+            if (written != null && rawBytes.AsSpan().SequenceEqual(lastRaw) && targetBytes.AsSpan().SequenceEqual(lastTargets))
+                return;
+            Live();
+        }
+        catch (Exception e) when (e is not OutOfMemoryException) { }
+    }
+
     JsonObject Live()
     {
         for (int i=0; i<2; i++)
@@ -28,10 +73,16 @@ internal sealed class Api(Files files, Catalog catalog)
                 var rawBytes = files.Read("live_raw.json");
                 if (rawBytes == null) break;
                 var targetBytes = files.Read("live_targets.json");
-                if (!rawBytes.AsSpan().SequenceEqual(lastRaw) || !targetBytes.AsSpan().SequenceEqual(lastTargets))
+                bool rawChanged = !rawBytes.AsSpan().SequenceEqual(lastRaw);
+                if (rawChanged || !targetBytes.AsSpan().SequenceEqual(lastTargets))
                 {
                     var raw = Files.Decode(rawBytes)?.AsObject();
                     if (raw == null || raw["connected"].Bool() == null) throw new InvalidDataException();
+                    if (rawChanged)
+                    {
+                        ApplyAutoRoute(raw);
+                        targetBytes = files.Read("live_targets.json");
+                    }
                     var targets = raw["connected"].Bool() == true ? Files.Decode(targetBytes)?.AsArray() ?? [] : [];
                     live.Process(raw, targets);
                     lastRaw = rawBytes;

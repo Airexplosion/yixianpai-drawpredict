@@ -26,6 +26,7 @@ internal static class Program
             int port = int.Parse(Option("--port") ?? "0");
             using var parent = pid == 0 ? null : Process.GetProcessById(pid);
             using var stop = new EventWaitHandle(false,EventResetMode.ManualReset,$@"Local\YxDrawPredictStop-{pid}-{Environment.ProcessId}");
+            using var toggle = new EventWaitHandle(false,EventResetMode.AutoReset,$@"Local\YxDrawPredictToggle-{pid}-{Environment.ProcessId}");
             if (stop.WaitOne(0) || parent?.HasExited == true) return 0;
             using var server = new HttpServer(new Api(files,new Catalog(mod,files)),port,mod);
             string url = server.Start();
@@ -56,7 +57,7 @@ internal static class Program
                 while (!stop.WaitOne(100) && !Stopped()) { }
                 return 0;
             }
-            return OverlayWindow.Run(pid,url+"overlay",dir,Stopped);
+            return OverlayWindow.Run(pid,url+"overlay",dir,Stopped,toggle);
         }
         catch (Exception e)
         {

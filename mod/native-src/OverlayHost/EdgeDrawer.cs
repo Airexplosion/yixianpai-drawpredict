@@ -43,10 +43,11 @@ internal readonly record struct DrawerFrame(
 /// </summary>
 internal sealed class EdgeDrawer
 {
-    public const int DwellOpenMs = 70;
+    public const int DwellOpenMs = 50;
     public const int LeaveCloseMs = 350;
     public const int AnimDurationMs = 110;
     public const int DockSwitchGraceMs = 900;
+    public const int ToggleGraceMs = 1200;
 
     bool _inDrawerMode;
     bool _targetExpanded;
@@ -78,6 +79,34 @@ internal sealed class EdgeDrawer
             _targetExpanded = true;
             _leaveMs = 0;
             _graceUntilMs = nowMs + DockSwitchGraceMs;
+        }
+    }
+
+    public void ForceExpand(long nowMs)
+    {
+        if (!_inDrawerMode) return;
+        _targetExpanded = true;
+        _edgeEnterMs = 0;
+        _leaveMs = 0;
+        _graceUntilMs = nowMs + DockSwitchGraceMs;
+    }
+
+    public void ForceToggle(long nowMs)
+    {
+        if (!_inDrawerMode) return;
+        if (_targetExpanded)
+        {
+            _targetExpanded = false;
+            _edgeEnterMs = 0;
+            _leaveMs = 0;
+            _graceUntilMs = 0;
+        }
+        else
+        {
+            _targetExpanded = true;
+            _edgeEnterMs = 0;
+            _leaveMs = 0;
+            _graceUntilMs = nowMs + ToggleGraceMs;
         }
     }
 
@@ -140,13 +169,13 @@ internal sealed class EdgeDrawer
         int panelY = Math.Clamp(isFullscreen ? area.T : input.Game.T, area.T, area.B - height);
         int expandedX = input.DockLeft ? area.L : area.R - width;
 
-        int tabW = Math.Max(6, (int)Math.Round(6 * scale));
-        int tabH = Math.Min(height, Math.Max(72, (int)Math.Round(96 * scale)));
+        int tabW = Math.Max(12, (int)Math.Round(12 * scale));
+        int tabH = Math.Min(height, Math.Max(88, (int)Math.Round(116 * scale)));
         int tabX = input.DockLeft ? area.L : area.R - tabW;
         int tabY = panelY + (height - tabH) / 2;
         Box tabBox = new(tabX, tabY, tabX + tabW, tabY + tabH);
 
-        int edgePx = Math.Max(4, (int)Math.Round(4 * scale));
+        int edgePx = Math.Max(10, (int)Math.Round(10 * scale));
         bool inVerticalRange = input.CursorY >= panelY && input.CursorY < panelY + height;
         bool huggingEdge = inVerticalRange && (input.DockLeft
             ? (input.CursorX >= area.L && input.CursorX < area.L + edgePx)

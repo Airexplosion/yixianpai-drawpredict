@@ -323,7 +323,8 @@ namespace YxDrawPredict
             if (gs == null || gs.beginTs == 0L) return null;
             try
             {
-                if (bm.isRealtimeSpectating || !DeckCardCountItem.isFeatureOpen)
+                if (gs.isEnded || SceneLoader.currentSceneName != "Battle"
+                    || bm.isSpectating || bm.isRealtimeSpectating || bm.replaying)
                     return null;
             }
             catch (Exception) { return null; }
@@ -342,12 +343,10 @@ namespace YxDrawPredict
             try
             {
                 var area = cp.replaceArea;
-                if (area == null) return null;
-                counter = area.FindILRComponent<DeckCardCountItem>("DeckCardCountItem");
+                if (area != null)
+                    counter = area.FindILRComponent<DeckCardCountItem>("DeckCardCountItem");
             }
-            catch (Exception) { return null; }
-            if (counter == null || !counter.hasCountsData || counter.cardCountDict == null)
-                return null;
+            catch (Exception) { counter = null; }
 
             int phase = 1, sectId = 0, careerId = 0;
             try
@@ -381,24 +380,27 @@ namespace YxDrawPredict
             var sectCounts = new IntIntMap(64);
             var sideCounts = new IntIntMap(32);
 
-            foreach (KeyValuePair<int, int> kv in counter.cardCountDict)
+            if (counter != null && counter.hasCountsData && counter.cardCountDict != null)
             {
-                int id = InitialPool.CountKey(BaseId(kv.Key));
-                int cnt = kv.Value;
-                if (cnt < 0) cnt = 0;
-                CardInfo info = metaCache.GetOrNull(id);
-                if (info == null)
+                foreach (KeyValuePair<int, int> kv in counter.cardCountDict)
                 {
-                    info = LookupCardInfo(id);
-                    if (info == null) continue;
-                    metaCache.Set(id, info);
+                    int id = InitialPool.CountKey(BaseId(kv.Key));
+                    int cnt = kv.Value;
+                    if (cnt < 0) cnt = 0;
+                    CardInfo info = metaCache.GetOrNull(id);
+                    if (info == null)
+                    {
+                        info = LookupCardInfo(id);
+                        if (info == null) continue;
+                        metaCache.Set(id, info);
+                    }
+                    if (info.Phase > phase) continue;
+                    reported.Add(id);
+                    if (info.IsSideJob)
+                        sideCounts.Set(id, sideCounts.GetOrZero(id) + cnt);
+                    else
+                        sectCounts.Set(id, sectCounts.GetOrZero(id) + cnt);
                 }
-                if (info.Phase > phase) continue;
-                reported.Add(id);
-                if (info.IsSideJob)
-                    sideCounts.Set(id, sideCounts.GetOrZero(id) + cnt);
-                else
-                    sectCounts.Set(id, sectCounts.GetOrZero(id) + cnt);
             }
 
             int sectInitial;

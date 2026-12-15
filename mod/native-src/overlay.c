@@ -9,7 +9,7 @@
 static WCHAR g_mod_dir[CAP], g_data_dir[CAP], host[CAP], cmd[CAP];
 static char encoded[CAP * 4], response[CAP * 8 + 128];
 static BOOL ready;
-static HANDLE child, stop;
+static HANDLE child, stop, toggle;
 static DWORD child_pid;
 // The SDK invokes all four exports on the game thread.
 static char *reply(const char *text) {
@@ -139,7 +139,8 @@ static char *success(BOOL running) {
 static void release_child(void) {
     if (child) CloseHandle(child);
     if (stop) CloseHandle(stop);
-    child = stop = NULL;
+    if (toggle) CloseHandle(toggle);
+    child = stop = toggle = NULL;
     child_pid = 0;
 }
 
@@ -148,7 +149,7 @@ EXPORT char *overlay_open(const char *json) {
     if (child && WaitForSingleObject(child, 0) == WAIT_OBJECT_0) release_child();
     if (!ready) return reply("{\"ok\":false,\"error\":\"overlay not initialized\"}");
     if (child) return success(TRUE);
-    WCHAR event_name[96];
+    WCHAR event_name[96], toggle_name[96];
     DWORD parent = GetCurrentProcessId();
     if (FAILED(StringCchPrintfW(host,CAP,L"%ls\\native\\YxDrawOverlayHost.exe",g_mod_dir)) ||
         FAILED(StringCchPrintfW(cmd,CAP,L"\"%ls\" --mod-dir \"%ls\" --data-dir \"%ls\" --parent-pid %lu",
@@ -162,9 +163,11 @@ EXPORT char *overlay_open(const char *json) {
     child = pi.hProcess;
     child_pid = pi.dwProcessId;
     StringCchPrintfW(event_name, 96, L"Local\\YxDrawPredictStop-%lu-%lu", parent, child_pid);
+    StringCchPrintfW(toggle_name, 96, L"Local\\YxDrawPredictToggle-%lu-%lu", parent, child_pid);
     stop = CreateEventW(NULL, TRUE, FALSE, event_name);
-    // Publish the stop event before the host can attempt to open it.
-    BOOL started = stop && ResumeThread(pi.hThread) != (DWORD)-1;
+    toggle = CreateEventW(NULL, FALSE, FALSE, toggle_name);
+    // Publish both events before the host can attempt to open them.
+    BOOL started = stop && toggle && ResumeThread(pi.hThread) != (DWORD)-1;
     CloseHandle(pi.hThread);
     if (!started) {
         TerminateProcess(child, 1);
@@ -172,6 +175,15 @@ EXPORT char *overlay_open(const char *json) {
         return reply("{\"ok\":false,\"error\":\"Could not start overlay with stop event\"}");
     }
     return success(FALSE);
+}
+
+EXPORT char *overlay_toggle(const char *json) {
+    if (child && WaitForSingleObject(child, 0) == WAIT_OBJECT_0) release_child();
+    if (child && toggle) {
+        SetEvent(toggle);
+        return reply("{\"ok\":true,\"toggled\":true}");
+    }
+    return overlay_open(json);
 }
 
 // Wait outside the game thread. A stalled GUI must not orphan its HTTP server.

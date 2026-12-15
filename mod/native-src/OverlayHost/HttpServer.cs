@@ -8,6 +8,7 @@ internal sealed class HttpServer(Api api, int port, string mod) : IDisposable
     readonly TcpListener listener = new(IPAddress.Loopback, port);
     readonly byte[] html = File.ReadAllBytes(Path.Combine(mod,"assets","overlay.html"));
     readonly Lock gate = new();
+    readonly CancellationTokenSource bgCts = new();
     string authority = "";
 
     public string Start()
@@ -15,7 +16,21 @@ internal sealed class HttpServer(Api api, int port, string mod) : IDisposable
         listener.Start();
         authority = listener.LocalEndpoint.ToString()!;
         _ = Accept();
+        _ = SyncLoop();
         return "http://" + authority + "/";
+    }
+
+    async Task SyncLoop()
+    {
+        try
+        {
+            while (!bgCts.IsCancellationRequested)
+            {
+                lock (gate) api.SyncBackground();
+                await Task.Delay(200, bgCts.Token);
+            }
+        }
+        catch (OperationCanceledException) { }
     }
 
     async Task Accept()
@@ -117,5 +132,10 @@ internal sealed class HttpServer(Api api, int port, string mod) : IDisposable
         catch (Exception e) when (e is IOException or SocketException or ObjectDisposedException) { }
     }
 
-    public void Dispose() => listener.Stop();
+    public void Dispose()
+    {
+        bgCts.Cancel();
+        listener.Stop();
+        bgCts.Dispose();
+    }
 }

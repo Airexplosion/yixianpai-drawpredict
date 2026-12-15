@@ -94,20 +94,30 @@ namespace YxDrawPredict
                 float h = Mathf.Abs(tr.y - bl.y);
                 if (w > 20f && h > 20f)
                 {
-                    haloRt.anchorMin = new Vector2(0.5f, 0.5f);
-                    haloRt.anchorMax = new Vector2(0.5f, 0.5f);
-                    haloRt.pivot = new Vector2(0.5f, 0.5f);
                     Vector2 center = cardRt.rect.center;
-                    haloRt.anchoredPosition = new Vector2((bl.x + tr.x) * 0.5f - center.x,
-                                                          (bl.y + tr.y) * 0.5f - center.y);
-                    haloRt.sizeDelta = new Vector2(w, h);
+                    Vector2 pos = new Vector2((bl.x + tr.x) * 0.5f - center.x,
+                                              (bl.y + tr.y) * 0.5f - center.y);
+                    Vector2 size = new Vector2(w, h);
+                    if (Mathf.Abs(haloRt.anchorMin.x - 0.5f) > 0.01f || Mathf.Abs(haloRt.anchorMax.x - 0.5f) > 0.01f)
+                    {
+                        haloRt.anchorMin = new Vector2(0.5f, 0.5f);
+                        haloRt.anchorMax = new Vector2(0.5f, 0.5f);
+                        haloRt.pivot = new Vector2(0.5f, 0.5f);
+                    }
+                    if (Mathf.Abs(haloRt.anchoredPosition.x - pos.x) > 0.5f || Mathf.Abs(haloRt.anchoredPosition.y - pos.y) > 0.5f)
+                        haloRt.anchoredPosition = pos;
+                    if (Mathf.Abs(haloRt.sizeDelta.x - size.x) > 0.5f || Mathf.Abs(haloRt.sizeDelta.y - size.y) > 0.5f)
+                        haloRt.sizeDelta = size;
                     return;
                 }
             }
-            haloRt.anchorMin = Vector2.zero;
-            haloRt.anchorMax = Vector2.one;
-            haloRt.offsetMin = Vector2.zero;
-            haloRt.offsetMax = Vector2.zero;
+            if (haloRt.anchorMin != Vector2.zero || haloRt.anchorMax != Vector2.one)
+            {
+                haloRt.anchorMin = Vector2.zero;
+                haloRt.anchorMax = Vector2.one;
+                haloRt.offsetMin = Vector2.zero;
+                haloRt.offsetMax = Vector2.zero;
+            }
         }
 
         public static void EnsureHalo(RectTransform cardRt)
@@ -116,7 +126,13 @@ namespace YxDrawPredict
             {
                 if (cardRt == null) return;
                 Transform existing = cardRt.Find(HaloName);
-                if (existing != null && existing.gameObject.activeSelf && existing.childCount == 12) return;
+                if (existing != null && existing.gameObject.activeSelf && existing.childCount == 12)
+                {
+                    var existingRt = existing as RectTransform;
+                    if (existingRt != null) FitToBody(existingRt, cardRt, ResolveCardBody(cardRt));
+                    if (existing.GetSiblingIndex() != cardRt.childCount - 1) existing.SetAsLastSibling();
+                    return;
+                }
                 if (existing != null) ClearHalo(cardRt);
 
                 RectTransform body = ResolveCardBody(cardRt);

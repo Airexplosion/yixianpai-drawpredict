@@ -40,9 +40,9 @@ public sealed class EdgeDrawerTests
         Assert.True(frame.DrawerMode);
         Assert.False(frame.PanelVisible);
         Assert.True(frame.TabVisible);
-        Assert.Equal(1914, frame.TabBox.L);
+        Assert.Equal(1908, frame.TabBox.L);
         Assert.Equal(1920, frame.TabBox.R);
-        Assert.Equal(6, frame.TabBox.Width);
+        Assert.Equal(12, frame.TabBox.Width);
     }
 
     [Fact]
@@ -68,8 +68,8 @@ public sealed class EdgeDrawerTests
         var touch = drawer.Step(MakeInput(1060, FullHd, cursorX: 1919));
         Assert.False(touch.PanelVisible);
 
-        // At 1130ms (70ms dwell) -> starts sliding in; must clip at area.R (1920)
-        var mid = drawer.Step(MakeInput(1130, FullHd, cursorX: 1919));
+        // At 1110ms (50ms dwell) -> starts sliding in; must clip at area.R (1920)
+        var mid = drawer.Step(MakeInput(1110, FullHd, cursorX: 1919));
         Assert.True(mid.PanelVisible);
         Assert.True(mid.Animating);
         Assert.False(mid.TabVisible);
@@ -108,15 +108,15 @@ public sealed class EdgeDrawerTests
         var collapsed = drawer.Step(MakeInput(1000, FullHd, dockLeft: true, cursorX: 960));
         Assert.True(collapsed.TabVisible);
         Assert.Equal(0, collapsed.TabBox.L);
-        Assert.Equal(6, collapsed.TabBox.R);
+        Assert.Equal(12, collapsed.TabBox.R);
 
         // Touch right edge while docked left -> must NOT trigger
         var wrongEdge = drawer.Step(MakeInput(1200, FullHd, dockLeft: true, cursorX: 1919));
         Assert.False(wrongEdge.PanelVisible);
 
-        // Touch left edge (X = 0) and dwell 70ms -> slides in from left, clipped at X = 0
+        // Touch left edge (X = 0) and dwell 50ms -> slides in from left, clipped at X = 0
         drawer.Step(MakeInput(1260, FullHd, dockLeft: true, cursorX: 0));
-        var mid = drawer.Step(MakeInput(1330, FullHd, dockLeft: true, cursorX: 0));
+        var mid = drawer.Step(MakeInput(1310, FullHd, dockLeft: true, cursorX: 0));
         Assert.True(mid.PanelVisible);
         Assert.True(mid.Animating);
         Assert.Equal(0, mid.PanelX + mid.ClipL);
@@ -177,5 +177,33 @@ public sealed class EdgeDrawerTests
         // Still open 500ms later (within 900ms grace period)
         var grace = drawer.Step(MakeInput(1700, FullHd, dockLeft: true, cursorX: 1800));
         Assert.True(grace.Expanded);
+    }
+
+    [Fact]
+    public void Click_Tab_And_F9_ForceToggle_Work_Immediately()
+    {
+        var drawer = new EdgeDrawer();
+        var collapsed = drawer.Step(MakeInput(1000, FullHd, cursorX: 960));
+        Assert.False(collapsed.PanelVisible);
+
+        // Clicking edge tab expands immediately without waiting for dwell
+        drawer.ForceExpand(1050);
+        var expanding = drawer.Step(MakeInput(1066, FullHd, cursorX: 960));
+        Assert.True(expanding.PanelVisible);
+
+        var open = drawer.Step(MakeInput(1200, FullHd, cursorX: 960));
+        Assert.True(open.Expanded);
+
+        // F9 toggles closed immediately
+        drawer.ForceToggle(1250);
+        drawer.Step(MakeInput(1266, FullHd, cursorX: 960));
+        var closed = drawer.Step(MakeInput(1400, FullHd, cursorX: 960));
+        Assert.False(closed.PanelVisible);
+        Assert.True(closed.TabVisible);
+
+        // F9 toggles open again with grace period
+        drawer.ForceToggle(1500);
+        var reopened = drawer.Step(MakeInput(1650, FullHd, cursorX: 960));
+        Assert.True(reopened.Expanded);
     }
 }

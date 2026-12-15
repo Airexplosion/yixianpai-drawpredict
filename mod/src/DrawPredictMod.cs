@@ -50,7 +50,7 @@ namespace YxDrawPredict
             if (ctx.Native != null && ctx.Native.IsAvailable("overlay"))
                 ctx.Native.Call("overlay", "overlay_open", "{}", OnNativeResult);
             else ctx.Log.Warn("加载器未提供 overlay 原生通道，无法自动启动悬浮窗。");
-            ctx.Log.Info("换牌概率推演 v0.5.1 已加载（零主线程算力开销 · 全屏边缘自动收起 + 精准贴边光圈，F8 开关光圈）。");
+            ctx.Log.Info("换牌概率推演 v0.5.2 已加载（F8 开关光圈 · F9 呼出/收起牌序玉简）。");
         }
 
         void OnNativeResult(string json)
@@ -80,11 +80,34 @@ namespace YxDrawPredict
             Context.Log.Info("换牌推荐光圈已" + statusText);
         }
 
+        void OnToggleOverlayResult(string json)
+        {
+            if (!_enabled || Context == null) return;
+            string dir = NativeReply.DataDir(json);
+            if (!string.IsNullOrEmpty(dir))
+            {
+                _liveRawPath = Path.Combine(dir, "live_raw.json");
+                _liveRecoPath = Path.Combine(dir, "live_reco.txt");
+                _seasonCatalogPath = Path.Combine(dir, "season_catalog.json");
+                _dataDir = dir;
+                _lastWritten = null;
+                _tickCounter = 29;
+                Context.Log.Info("牌序玉简已重新启动");
+            }
+        }
+
+        void OnToggleOverlayKey()
+        {
+            if (Context != null && Context.Native != null && Context.Native.IsAvailable("overlay"))
+                Context.Native.Call("overlay", "overlay_toggle", "{}", OnToggleOverlayResult);
+        }
+
         public override void OnUpdate()
         {
             try
             {
                 if (Input.GetKeyDown(KeyCode.F8)) OnToggleKey();
+                if (Input.GetKeyDown(KeyCode.F9)) OnToggleOverlayKey();
             }
             catch (Exception) { }
 

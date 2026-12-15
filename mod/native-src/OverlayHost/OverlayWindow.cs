@@ -87,12 +87,12 @@ internal static unsafe class OverlayWindow
     [DllImport(Shim)] static extern void wv_destroy(nint handle);
 
     static readonly EdgeDrawer Drawer = new();
-    static nint view, game, tabHwnd;
+    static nint mainHwnd, view, game, tabHwnd, lastFg;
     static int parent, bestArea;
-    static bool left, shown, tabShown, pinned, inputLocked;
+    static bool left, shown, tabShown, pinned, inputLocked, userHidden;
     static bool? notifiedDrawer;
     static uint timerInterval;
-    static long inactive;
+    static long inactive, lastTopmostMs;
     static Rect gameRect;
     static (int X, int Y, int Width, int Height, int ClipL, int ClipR)? last;
     static Box? lastTab;
@@ -130,10 +130,11 @@ internal static unsafe class OverlayWindow
         return false;
     }
 
-    static bool Foreground()
+    static bool Foreground(out nint fg)
     {
         int owner = Pid(game), browser = wv_browser_pid(view);
-        nint w = GetForegroundWindow();
+        fg = GetForegroundWindow();
+        nint w = fg;
         for (int depth = 0; w != 0 && depth < 32; depth++, w = GetWindow(w, 4)) // GW_OWNER
         {
             int pid = Pid(w);
@@ -170,7 +171,7 @@ internal static unsafe class OverlayWindow
         lastTab = null;
     }
 
-    static void ShowTab(Box box)
+    static void ShowTab(Box box, bool forceTopmost)
     {
         if (tabHwnd == 0) return;
         if (!tabShown || lastTab != box)
@@ -180,6 +181,11 @@ internal static unsafe class OverlayWindow
             InvalidateRect(tabHwnd, 0, false);
             tabShown = true;
             lastTab = box;
+        }
+        else if (forceTopmost)
+        {
+            // Fullscreen scene transitions can push the game above topmost tool windows.
+            SetWindowPos(tabHwnd, -1, 0, 0, 0, 0, 0x13);
         }
     }
 
@@ -210,7 +216,7 @@ internal static unsafe class OverlayWindow
         bool standalone = game == 0 && parent == 0;
         long now = Environment.TickCount64;
 
-        if (!standalone && (game == 0 || !Foreground()))
+        if (!standalone && (game == 0 || !Foreground(out var fg)))
         {
             if (inactive == 0) inactive = now;
             if (now - inactive >= 300)
@@ -223,6 +229,17 @@ internal static unsafe class OverlayWindow
             return;
         }
         inactive = 0;
+        if (userHidden)
+        {
+            HidePanel(hwnd, false);
+            HideTab();
+            SetPollInterval(hwnd, TimerIdleMs);
+            return;
+        }
+
+        nint curFg = standalone ? 0 : GetForegroundWindow();
+        bool forceTopmost = !standalone && (curFg != lastFg || now - lastTopmostMs >= 1000);
+        if (forceTopmost) { lastFg = curFg; lastTopmostMs = now; }
 
         var monitor = MonitorFromWindow(standalone ? hwnd : game, 2);
         Monitor info = new() { Size = sizeof(Monitor) };
@@ -257,49 +274,79 @@ internal static unsafe class OverlayWindow
                     last = pos;
                 }
             }
+            else if (forceTopmost)
+            {
+                SetWindowPos(hwnd, -1, 0, 0, 0, 0, 0x13);
+            }
             if (!shown)
             {
                 wv_set_visible(view, 1);
                 ShowWindow(hwnd, 4); // SW_SHOWNOACTIVATE
                 shown = true;
+                wv_eval(view, "window.__yxRefresh?.()");
             }
         }
 
-        if (frame.TabVisible) ShowTab(frame.TabBox);
+        if (frame.TabVisible) ShowTab(frame.TabBox, forceTopmost);
         else HideTab();
     }
 
     [UnmanagedCallersOnly]
     static nint TabProc(nint hwnd, uint id, nuint w, nint l)
     {
-        if (id == 0x000F) // WM_PAINT
+        switch (id)
         {
-            nint hdc = BeginPaint(hwnd, out var ps);
-            if (hdc != 0 && GetClientRect(hwnd, out var r))
+            case 0x0021: // WM_MOUSEACTIVATE -> do not steal focus from the game
+                return 3; // MA_NOACTIVATE
+            case 0x0201: // WM_LBUTTONDOWN -> click edge tab to immediately slide out
+                if (mainHwnd != 0)
+                {
+                    userHidden = false;
+                    Drawer.ForceExpand(Environment.TickCount64);
+                    Follow(mainHwnd);
+                }
+                return 0;
+            case 0x000F: // WM_PAINT
             {
-                nint bg = CreateSolidBrush(0x161412);      // deep ink #121416
-                nint gold = CreateSolidBrush(0x5aa5c8);    // antique gold #c8a55a
-                nint jade = CreateSolidBrush(0x889c64);    // celadon highlight #649c88
-                FillRect(hdc, ref r, bg);
-                // Inner accent edge facing the game
-                Rect edge = left ? new Rect { L = r.R - 1, T = 0, R = r.R, B = r.B } : new Rect { L = 0, T = 0, R = 1, B = r.B };
-                FillRect(hdc, ref edge, gold);
-                // Top and bottom hairline caps
-                Rect top = new() { L = 0, T = 0, R = r.R, B = 1 };
-                Rect bot = new() { L = 0, T = r.B - 1, R = r.R, B = r.B };
-                FillRect(hdc, ref top, gold);
-                FillRect(hdc, ref bot, gold);
-                // Center vertical jade-gold slip indicator
-                int cx = Math.Max(1, r.Width / 2);
-                int pad = Math.Max(14, r.Height / 4);
-                Rect bar = new() { L = cx, T = pad, R = Math.Min(r.R - 1, cx + 2), B = Math.Max(pad + 6, r.Height - pad) };
-                FillRect(hdc, ref bar, jade);
-                DeleteObject(jade);
-                DeleteObject(gold);
-                DeleteObject(bg);
+                nint hdc = BeginPaint(hwnd, out var ps);
+                if (hdc != 0 && GetClientRect(hwnd, out var r))
+                {
+                    nint bg = CreateSolidBrush(0x181512);      // deep ink #121518
+                    nint gold = CreateSolidBrush(0x64b3d8);    // antique gold #d8b364
+                    nint jade = CreateSolidBrush(0x98b872);    // jade accent #72b898
+                    FillRect(hdc, ref r, bg);
+                    // Crisp antique-gold inner edge + top/bottom caps
+                    Rect edge = left
+                        ? new Rect { L = r.R - 2, T = 0, R = r.R, B = r.B }
+                        : new Rect { L = 0, T = 0, R = 2, B = r.B };
+                    FillRect(hdc, ref edge, gold);
+                    Rect top = new() { L = 0, T = 0, R = r.R, B = 2 };
+                    Rect bot = new() { L = 0, T = r.B - 2, R = r.R, B = r.B };
+                    FillRect(hdc, ref top, gold);
+                    FillRect(hdc, ref bot, gold);
+                    // Centered subtle chevron (< on right edge, > on left edge)
+                    int cy = r.Height / 2;
+                    int cx = r.Width / 2;
+                    for (int d = -4; d <= 4; d++)
+                    {
+                        int step = Math.Abs(d);
+                        int px = left ? (cx + 2 - step / 2) : (cx - 2 + step / 2);
+                        Rect dot = new() { L = Math.Clamp(px, 2, r.R - 3), T = cy + d * 2, R = Math.Clamp(px + 2, 3, r.R - 2), B = cy + d * 2 + 2 };
+                        FillRect(hdc, ref dot, gold);
+                    }
+                    // Top & bottom subtle jade grip accents
+                    int gx = Math.Clamp(cx - 1, 2, r.R - 4);
+                    Rect g1 = new() { L = gx, T = Math.Max(8, cy - 28), R = gx + 2, B = Math.Max(14, cy - 16) };
+                    Rect g2 = new() { L = gx, T = Math.Min(r.B - 14, cy + 16), R = gx + 2, B = Math.Min(r.B - 8, cy + 28) };
+                    FillRect(hdc, ref g1, jade);
+                    FillRect(hdc, ref g2, jade);
+                    DeleteObject(jade);
+                    DeleteObject(gold);
+                    DeleteObject(bg);
+                }
+                EndPaint(hwnd, ref ps);
+                return 0;
             }
-            EndPaint(hwnd, ref ps);
-            return 0;
         }
         return DefWindowProcW(hwnd, id, w, l);
     }
@@ -322,6 +369,28 @@ internal static unsafe class OverlayWindow
             case 0x8003: pinned = w != 0; return 0;
             case 0x8004: inputLocked = w != 0; return 0;
             case 0x8005: notifiedDrawer = null; return 0;
+            case 0x8006: // F9 hotkey toggle
+                if (userHidden)
+                {
+                    userHidden = false;
+                    if (Drawer.InDrawerMode) Drawer.ForceExpand(Environment.TickCount64);
+                }
+                else if (Drawer.InDrawerMode)
+                {
+                    if (pinned)
+                    {
+                        pinned = false;
+                        wv_eval(view, "window.__yxSetPinned?.(false)");
+                    }
+                    Drawer.ForceToggle(Environment.TickCount64);
+                }
+                else
+                {
+                    userHidden = true;
+                }
+                last = null;
+                Follow(hwnd);
+                return 0;
             case 0x2e0: last = null; lastTab = null; return 0;
             case 5:
                 if (view != 0 && GetClientRect(hwnd, out var r)) wv_resize(view, r.Width, r.Height);
@@ -330,7 +399,7 @@ internal static unsafe class OverlayWindow
         return DefWindowProcW(hwnd, id, w, l);
     }
 
-    public static int Run(int pid, string url, string dir, Func<bool> stopped)
+    public static int Run(int pid, string url, string dir, Func<bool> stopped, EventWaitHandle? toggleEvent)
     {
         parent = pid;
         SetProcessDpiAwarenessContext(-4);
@@ -349,7 +418,7 @@ internal static unsafe class OverlayWindow
             Class tabCls = new()
             {
                 Name = tabName, Proc = &TabProc, Instance = inst,
-                Brush = bgBrush, Cursor = LoadCursorW(0, 32512)
+                Brush = bgBrush, Cursor = LoadCursorW(0, 32649) // IDC_HAND
             };
             if (RegisterClassW(ref tabCls) == 0)
             {
@@ -366,15 +435,20 @@ internal static unsafe class OverlayWindow
                 DeleteObject(bgBrush);
                 return 1;
             }
+            mainHwnd = hwnd;
             // WS_EX_TOPMOST (0x8) | WS_EX_TOOLWINDOW (0x80) | WS_EX_LAYERED (0x80000) | WS_EX_NOACTIVATE (0x08000000)
-            tabHwnd = CreateWindowExW(0x08080088, tabName, "", 0x80000000, 0, 0, 6, 96, 0, 0, inst, 0);
-            if (tabHwnd != 0) SetLayeredWindowAttributes(tabHwnd, 0, 210, 0x02);
+            tabHwnd = CreateWindowExW(0x08080088, tabName, "", 0x80000000, 0, 0, 12, 116, 0, 0, inst, 0);
+            if (tabHwnd != 0) SetLayeredWindowAttributes(tabHwnd, 0, 228, 0x02);
 
             using var cancel = new ManualResetEventSlim();
             var watcher = new Thread(() =>
             {
-                while (!cancel.Wait(100))
+                while (!cancel.Wait(80))
+                {
                     if (stopped()) { PostMessageW(hwnd, 0x10, 0, 0); break; }
+                    if (toggleEvent != null && toggleEvent.WaitOne(0))
+                        PostMessageW(hwnd, 0x8006, 0, 0);
+                }
             })
             { IsBackground = true };
             watcher.Start();
@@ -403,6 +477,7 @@ internal static unsafe class OverlayWindow
                 KillTimer(hwnd, 1);
                 var handle = view;
                 view = 0;
+                mainHwnd = 0;
                 wv_destroy(handle);
                 if (tabHwnd != 0) { DestroyWindow(tabHwnd); tabHwnd = 0; }
                 DestroyWindow(hwnd);

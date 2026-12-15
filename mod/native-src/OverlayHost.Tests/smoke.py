@@ -43,6 +43,8 @@ def smoke(init):
             assert first['launched'] and first['dataDir']==folder
             again = call('overlay_open', {})
             assert again['already_running'] and again['dataDir']==folder
+            toggled = call('overlay_toggle', {})
+            assert toggled['toggled']
             host, = [p for p in psutil.Process().children() if p.name()=='YxDrawOverlayHost.exe']
             deadline = time.monotonic()+10
             profile = Path(folder,'webview2-userdata')

@@ -320,6 +320,23 @@ window.__yxSetDrawerMode = on => {
   const btn = document.getElementById('pin')
   if (btn) btn.hidden = !on
 }
+window.__yxSetPinned = on => {
+  const btn = document.getElementById('pin')
+  if (!btn) return
+  btn.classList.toggle('on', !!on)
+  btn.setAttribute('aria-pressed', !!on)
+  btn.querySelector('span').textContent = on ? '已钉' : '滑边'
+}
+window.__yxRefresh = async () => {
+  try {
+    if (!catalog) return
+    const [stored, state] = await Promise.all([request('live-targets'), request('live')])
+    select(stored)
+    live = state
+    lastLive = JSON.stringify(state)
+    render()
+  } catch {}
+}
 postHost('ready')
 const $ = id => document.getElementById(id)
 const pct = p => p > 0 && p < .001 ? '<0.1%' : (100*p).toFixed(1)+'%'

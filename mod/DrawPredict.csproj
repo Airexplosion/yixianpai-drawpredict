@@ -9,7 +9,7 @@
     <CoreDir Condition="!Exists('$(CoreDir)\Yx.ModSdk.Core.dll')">$(YxSdkDir)\Yx.ModSdk.Core\bin\Release\net40</CoreDir>
     <SdkDir Condition="!Exists('$(SdkDir)\Yx.ModSdk.dll')">$(YxSdkDir)\Yx.ModSdk\bin\Release\net40</SdkDir>
     <TargetFramework>net40</TargetFramework>
-    <Version>0.5.1</Version>
+    <Version>0.5.2</Version>
     <AssemblyName>DrawPredict</AssemblyName>
     <RootNamespace>YxDrawPredict</RootNamespace>
     <LangVersion>7.3</LangVersion>
