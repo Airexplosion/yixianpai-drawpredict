@@ -48,6 +48,12 @@ static HRESULT configure(View& view, HWND parent, ICoreWebView2Controller* contr
                 else if (!wcscmp(text,L"close")) PostMessageW(parent,WM_CLOSE,0,0);
                 else if (!wcscmp(text,L"left") || !wcscmp(text,L"right"))
                     PostMessageW(parent,WM_APP+2,!wcscmp(text,L"left"),0);
+                else if (!wcscmp(text,L"pin:1") || !wcscmp(text,L"pin:0"))
+                    PostMessageW(parent,WM_APP+3,text[4]==L'1',0);
+                else if (!wcscmp(text,L"lock:1") || !wcscmp(text,L"lock:0"))
+                    PostMessageW(parent,WM_APP+4,text[5]==L'1',0);
+                else if (!wcscmp(text,L"ready"))
+                    PostMessageW(parent,WM_APP+5,0,0);
             }
             CoTaskMemFree(text);
             return S_OK;
@@ -56,6 +62,7 @@ static HRESULT configure(View& view, HWND parent, ICoreWebView2Controller* contr
     // Keep the original page's two pywebview controls usable without changing the page.
     hr = view.browser->AddScriptToExecuteOnDocumentCreated(
         LR"(window.pywebview={api:{set_dock_side:s=>chrome.webview.postMessage(s),
+          set_pinned:v=>chrome.webview.postMessage(v?'pin:1':'pin:0'),
           close_window:()=>chrome.webview.postMessage('close')}};)",nullptr);
     if (FAILED(hr)) return hr;
     RECT r{};
@@ -130,6 +137,10 @@ API DWORD wv_browser_pid(void* h) {
 API void wv_drag(HWND parent) {
     ReleaseCapture();
     SendMessageW(parent,WM_NCLBUTTONDOWN,HTCAPTION,0);
+}
+API void wv_eval(void* h, const wchar_t* script) {
+    if (h && script && (*static_cast<Handle*>(h))->browser)
+        (*static_cast<Handle*>(h))->browser->ExecuteScript(script,nullptr);
 }
 API void wv_destroy(void* h) {
     if (!h) return;

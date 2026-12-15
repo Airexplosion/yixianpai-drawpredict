@@ -44,7 +44,9 @@ h1{display:flex;align-items:center;gap:7px;flex:1;font:700 23px var(--brush);let
 #connection:before{content:"";width:6px;height:6px;border-radius:50%;background:var(--stone)}
 #connection.live{color:#9ae5d6}
 #connection.live:before{background:var(--jade);box-shadow:0 0 7px #66ffda}
-#dock{display:flex;align-items:center;gap:4px;color:#ddceaf;font-size:12px;height:26px;padding:0 5px;border:1px solid #ba995357;background:#120e09a8}
+#dock,#pin{display:flex;align-items:center;gap:4px;color:#ddceaf;font-size:12px;height:26px;padding:0 5px;border:1px solid #ba995357;background:#120e09a8}
+#pin[hidden]{display:none}
+#pin.on{border-color:#578675;color:#9ae5d6;background:#182b25}
 #dock.left svg{transform:scaleX(-1)}
 #close{font:22px/1 Arial;width:20px;height:28px;color:#e1d3ba}
 #close:hover,.remove:hover{color:#ff8972}
@@ -223,6 +225,7 @@ main{overflow-y:auto;scrollbar-width:none}
  <header>
   <h1 class="pywebview-drag-region"><span class="stamp">弈</span>·牌序玉简</h1>
   <span id="connection">图鉴</span>
+  <button id="pin" hidden aria-pressed="false" title="全屏贴边收起 / 点击固定展开"><span>滑边</span></button>
   <button id="dock" title="切换停靠方向"><svg width="14" height="14" viewBox="0 0 16 16"><path d="M1.5 2.5h13v11h-13zM10 3v10" fill="none" stroke="currentColor"/><path d="M11 4h2v8h-2z" fill="currentColor"/></svg><span>靠右</span></button>
   <button id="close" aria-label="关闭悬浮窗">×</button>
  </header>
@@ -297,6 +300,27 @@ document.querySelector('.pywebview-drag-region')?.addEventListener('mousedown', 
   if (e.button === 0 && !e.target.closest('button,input,select,textarea,a,[contenteditable]'))
     window.chrome?.webview?.postMessage('drag')
 })
+const postHost = msg => window.chrome?.webview?.postMessage(msg)
+let hostLocked = false
+function syncInputLock() {
+  const el = document.activeElement
+  const locked = !!(el && el.matches('input,textarea:not([readonly]),select,[contenteditable]'))
+  if (locked === hostLocked) return
+  hostLocked = locked
+  postHost(locked ? 'lock:1' : 'lock:0')
+}
+document.addEventListener('focusin', syncInputLock)
+document.addEventListener('focusout', () => setTimeout(syncInputLock, 0))
+window.addEventListener('blur', () => {
+  if (!hostLocked) return
+  hostLocked = false
+  postHost('lock:0')
+})
+window.__yxSetDrawerMode = on => {
+  const btn = document.getElementById('pin')
+  if (btn) btn.hidden = !on
+}
+postHost('ready')
 const $ = id => document.getElementById(id)
 const pct = p => p > 0 && p < .001 ? '<0.1%' : (100*p).toFixed(1)+'%'
 const phase = ['','炼','筑','金','元','化']
@@ -726,6 +750,12 @@ $('save').onsubmit = e => {
 $('prev').onclick = () => $('scroll').scrollBy({left:-200,behavior:'smooth'})
 $('next').onclick = () => $('scroll').scrollBy({left:200,behavior:'smooth'})
 $('scroll').onwheel = e => { if (e.deltaY) {e.preventDefault(); $('scroll').scrollLeft += e.deltaY} }
+$('pin').onclick = async () => {
+  const pinned = $('pin').classList.toggle('on')
+  $('pin').setAttribute('aria-pressed', pinned)
+  $('pin').querySelector('span').textContent = pinned ? '已钉' : '滑边'
+  await window.pywebview?.api.set_pinned?.(pinned)
+}
 $('dock').onclick = async () => {
   const left = $('dock').classList.toggle('left')
   $('dock').querySelector('span').textContent = left?'靠左':'靠右'

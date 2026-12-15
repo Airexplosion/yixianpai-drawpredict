@@ -50,7 +50,7 @@ namespace YxDrawPredict
             if (ctx.Native != null && ctx.Native.IsAvailable("overlay"))
                 ctx.Native.Call("overlay", "overlay_open", "{}", OnNativeResult);
             else ctx.Log.Warn("加载器未提供 overlay 原生通道，无法自动启动悬浮窗。");
-            ctx.Log.Info("换牌概率推演 v0.5.0 已加载（零主线程算力开销 · 算力完全外置 + 精准贴边光圈，F8 开关光圈）。");
+            ctx.Log.Info("换牌概率推演 v0.5.1 已加载（零主线程算力开销 · 全屏边缘自动收起 + 精准贴边光圈，F8 开关光圈）。");
         }
 
         void OnNativeResult(string json)
