@@ -338,7 +338,27 @@ class LiveSessionEngine:
             name = h.get("name")
             if not isinstance(name, str) or not name:
                 name = meta.get(hid, {}).get("name", str(hid))
-            hand_cards.append(dict(id=hid, name=name))
+            copies = h.get("copies", 1)
+            if type(copies) is not int or not 1 <= copies <= 16:
+                copies = 1
+            hand_cards.append(dict(id=hid, name=name, copies=copies))
+
+        owned_by_id: dict[int, int] = {}
+        if isinstance(raw.get("owned_counts"), list):
+            for pair in raw["owned_counts"]:
+                if (isinstance(pair, (list, tuple)) and len(pair) == 2
+                        and type(pair[0]) is int and pair[0] > 0
+                        and type(pair[1]) is int and pair[1] > 0):
+                    owned_by_id[pair[0]] = min(64, pair[1])
+        else:
+            for h in hand_cards:
+                owned_by_id[h["id"]] = owned_by_id.get(h["id"], 0) + h["copies"]
+        owned_by_key: dict[str, int] = {}
+        for oid, oc in owned_by_id.items():
+            nm = meta.get(oid, {}).get("name") or next((h["name"] for h in hand_cards if h["id"] == oid), None)
+            if nm:
+                k = card_key_fn(nm)
+                owned_by_key[k] = owned_by_key.get(k, 0) + oc
 
         sect_counts: dict[int, int] = {}
         side_counts: dict[int, int] = {}
@@ -375,7 +395,7 @@ class LiveSessionEngine:
 
         # Sync state transitions only when raw snapshot actually changed
         raw_sig = (begin_ts, sect_id, rnd, phase, career_id, replace_chance,
-                   sect_counts, side_counts, reported_ids, hand_cards, meta, pool_catalog)
+                   sect_counts, side_counts, reported_ids, hand_cards, owned_by_id, meta, pool_catalog)
         targets_sig = tuple(targets_list)
         if raw_sig == self._last_raw_sig and targets_sig == self._last_targets_sig:
             return self._cached_state, self._cached_state.get("recommended_id", 0)
@@ -417,16 +437,36 @@ class LiveSessionEngine:
 
         self._last_targets_sig = targets_sig
 
-        # Resolve target IDs from target names / IDs
-        target_keys = {card_key_fn(str(t)) for t in targets_list}
-        target_ids: set[int] = set()
+        # Resolve per-card desired target counts ("牌名" => 0 unlimited, "牌名*3" => 3 copies)
+        quota_by_key: dict[str, int] = {}
+        quota_by_id: dict[int, int] = {}
         for t in targets_list:
-            if isinstance(t, int):
-                target_ids.add(t)
+            if type(t) is int and t > 0:
+                quota_by_id.setdefault(t, 0)
+                continue
+            raw_t = str(t)
+            base_name, wanted = raw_t, 0
+            if "*" in raw_t:
+                left, right = raw_t.split("*", 1)
+                if left and right.isdigit() and not right.startswith("0") and 1 <= int(right) <= 16:
+                    base_name, wanted = left, int(right)
+            quota_by_key.setdefault(card_key_fn(base_name), wanted)
         for cid, info in meta.items():
-            if card_key_fn(info["name"]) in target_keys:
-                target_ids.add(cid)
-        has_target_sel = bool(targets_list)
+            k = card_key_fn(info["name"])
+            if k in quota_by_key:
+                quota_by_id[cid] = quota_by_key[k]
+
+        active_target_ids: set[int] = set()
+        has_any_target = bool(quota_by_key or quota_by_id)
+        has_unfulfilled = False
+        for k, wanted in quota_by_key.items():
+            if wanted == 0 or owned_by_key.get(k, 0) < wanted:
+                has_unfulfilled = True
+        for cid, wanted in quota_by_id.items():
+            if wanted == 0 or owned_by_id.get(cid, 0) < wanted:
+                active_target_ids.add(cid)
+                has_unfulfilled = True
+        all_fulfilled = has_any_target and not has_unfulfilled
 
         # Compute base next-exchange distribution
         total_cum = self.sect.cumulative_added + self.side.cumulative_added
@@ -456,6 +496,7 @@ class LiveSessionEngine:
                 "deck": info["deck"],
                 "count_source": "live" if cid in reported_ids else "initial",
                 "remaining": dk.remaining.get(cid, 0),
+                "owned": owned_by_id.get(cid, 0),
                 "front_removed": dk.front_removed.get(cid, 0),
                 "order_prob": op,
                 "uniform_prob": up,
@@ -463,7 +504,27 @@ class LiveSessionEngine:
             })
         card_probs.sort(key=lambda r: (-r["order_prob"], r["name"]))
 
-        # Rank non-target hand cards for exchange recommendation
+        min_hand_copies: dict[int, int] = {}
+        for h in hand_cards:
+            hid = int(h["id"])
+            c_val = int(h.get("copies", 1))
+            min_hand_copies[hid] = min(min_hand_copies.get(hid, c_val), c_val)
+
+        def is_protected(hid: int, hname: str) -> bool:
+            k = card_key_fn(hname)
+            if hid in quota_by_id:
+                wanted = quota_by_id[hid]
+            elif k in quota_by_key:
+                wanted = quota_by_key[k]
+            else:
+                return False
+            if wanted <= 0:
+                return True
+            owned = max(owned_by_id.get(hid, 0), owned_by_key.get(k, 0))
+            cost = min_hand_copies.get(hid, 1)
+            return owned - cost < wanted
+
+        # Rank eligible hand cards for exchange recommendation
         advice = []
         seen_hand: set[int] = set()
         for h in hand_cards if replace_chance and order_probs else ():
@@ -471,8 +532,8 @@ class LiveSessionEngine:
             if hid in seen_hand:
                 continue
             seen_hand.add(hid)
-            if hid in target_ids or card_key_fn(h["name"]) in target_keys:
-                continue  # Never recommend throwing away a starred target card!
+            if is_protected(hid, h["name"]):
+                continue
             hinfo = meta.get(hid)
             remove = hinfo is not None and hinfo["name"] not in NO_POOL_REMOVE
             is_side_h = hinfo is not None and hinfo["deck"] == "side"
@@ -488,7 +549,7 @@ class LiveSessionEngine:
                 else:
                     sp = (self.sect.cumulative_added / total_cum) if total_cum > 0 else 0.5
                 law = _predict_law((proj_sect, proj_side), (sp, 1.0 - sp), meta, phase, self.is_first_exchange, True)
-            t_prob = sum(v for k2, v in law.items() if k2 in target_ids)
+            t_prob = sum(v for k2, v in law.items() if k2 in active_target_ids)
             p_prob = sum(v for k2, v in law.items() if meta.get(k2, {}).get("phase") == phase)
             advice.append({
                 "out_id": hid,
@@ -507,9 +568,9 @@ class LiveSessionEngine:
         reco_id = 0
         if advice and replace_chance > 0:
             best = advice[0]
-            if has_target_sel and best["target_probability"] > 0.0:
+            if has_unfulfilled and best["target_probability"] > 0.0:
                 reco_id = best["out_id"]
-            elif (not has_target_sel) and phase >= 2 and len(advice) >= 2:
+            elif (not has_unfulfilled) and phase >= 2 and len(advice) >= 2:
                 if best["current_phase_probability"] > advice[-1]["current_phase_probability"] + 0.0005:
                     reco_id = best["out_id"]
 
@@ -523,14 +584,16 @@ class LiveSessionEngine:
             "replace_chance": replace_chance,
             "is_first_exchange": self.is_first_exchange,
             "recommended_id": reco_id,
+            "all_targets_fulfilled": all_fulfilled,
             "sect_cumulative": self.sect.cumulative_added,
             "side_cumulative": self.side.cumulative_added,
             "sect_remaining": self.sect.size,
             "side_remaining": self.side.size,
             "sect_select_prob": sect_prob,
             "side_select_prob": weights[1],
+            "owned_counts": {str(k): v for k, v in sorted(owned_by_id.items())},
             "hand_cards": hand_cards,
-            "targets": sorted(target_ids),
+            "targets": sorted(active_target_ids),
             "hand_advice": advice,
             "card_probs": card_probs,
             "pool_catalog": pool_catalog,

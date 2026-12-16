@@ -112,9 +112,23 @@ form:focus-within,.search:focus-within{border-color:#71af9f}
 #list{min-height:0;flex:1;overflow:auto;overflow-anchor:none;margin-right:-6px;padding-right:3px;scrollbar-gutter:stable}
 #list::-webkit-scrollbar{width:4px}
 #list::-webkit-scrollbar-thumb{background:#735b37;border-radius:2px}
-.row{position:relative;display:flex;align-items:center;gap:7px;width:100%;min-height:40px;margin-bottom:4px;
-  padding:0 8px 0 5px;overflow:hidden;border:1px solid #80704e4d;border-radius:3px;
+.row{position:relative;display:flex;align-items:center;gap:6px;width:100%;min-height:40px;margin-bottom:4px;
+  padding:0 8px 0 5px;overflow:hidden;border:1px solid #80704e4d;border-radius:3px;cursor:pointer;
   background:linear-gradient(105deg,#232922,#1d1e19 60%,#161914);text-align:left}
+.row:focus-visible{outline:1px solid var(--gold);outline-offset:-1px}
+.qty{display:inline-flex;align-items:center;flex:none;border:1px solid #a0814766;border-radius:3px;
+  background:#18140ecc;overflow:hidden;height:22px;margin-left:2px}
+.qbtn{width:17px;height:100%;display:grid;place-items:center;color:#d6c39e;font:700 12px/1 Arial;padding:0}
+.qbtn:hover:not(:disabled){background:#3a2c19;color:var(--light)}
+.qbtn:disabled{opacity:.3;cursor:default}
+.qval{min-width:26px;padding:0 3px;text-align:center;font:600 11px/1 "Segoe UI",sans-serif;
+  color:var(--light);font-variant-numeric:tabular-nums;border-inline:1px solid #8f774744}
+.row.fulfilled{border-color:#578675;background:linear-gradient(110deg,#1a2f28,#17231f 70%,#141a17)}
+.row.fulfilled .star,.row.fulfilled .qval{color:#8be8d0}
+.row.fulfilled .qty{border-color:#57867599;background:#11221dcc}
+.row.fulfilled .filament{background:linear-gradient(90deg,#315d50,#72c4ad)}
+.row.overflow .qval{color:#ffcf7a}
+.tag.over{color:#ffe09c;background:#8c5d1940;border-color:#c7933e}
 .row:hover{border-color:#75b59e;background-color:#213629;color:inherit}
 .star{width:20px;flex:none;text-align:center;font:19px Arial;color:#aea085}
 .name{font:600 15px var(--book);letter-spacing:.35px;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
@@ -384,13 +398,34 @@ async function request(url, body) {
   if (!r.ok) throw Error(data.error || '连接失败')
   return data
 }
+function parseTarget(raw) {
+  if (typeof raw === 'number') return {name:String(raw), count:0, numeric:true}
+  const s = String(raw)
+  const idx = s.indexOf('*')
+  if (idx > 0) {
+    const n = Number(s.slice(idx + 1))
+    if (Number.isInteger(n) && n >= 1 && n <= 16) return {name:s.slice(0, idx), count:n}
+  }
+  return {name:s, count:0}
+}
+function formatTarget(entry) {
+  if (entry.numeric) return Number(entry.name)
+  return entry.count > 0 ? entry.name + '*' + entry.count : entry.name
+}
 function select(names) {
-  targets = new Map(names.map(name => [key(name),name]))
+  targets = new Map()
+  for (const raw of names) {
+    const parsed = parseTarget(raw)
+    targets.set(parsed.numeric ? parsed.name : key(parsed.name), parsed)
+  }
+}
+function serializeTargets() {
+  return [...targets.values()].map(formatTarget)
 }
 function sync(names) {
   select(names)
   const version = ++revision
-  const values = [...targets.values()]
+  const values = serializeTargets()
   render()
   // Serialize quick star clicks. Do not let an older response replace a newer edit.
   pending = pending.then(() => request('live-targets',values)).catch(async err => {
@@ -424,7 +459,7 @@ function confirmed(button, label='确认删除') {
 let stripKey, chosenPreset
 function renderPresets() {
   const group = currentSect()?.id
-  const signature = JSON.stringify([group,presets,[...targets.keys()],chosenPreset])
+  const signature = JSON.stringify([group,presets,serializeTargets(),chosenPreset])
   if (signature === stripKey) return
   stripKey = signature
   const strip = $('scroll')
@@ -439,13 +474,20 @@ function renderPresets() {
   }
   const frag = document.createDocumentFragment()
   // Several realms may intentionally use identical targets.
-  const matches = sorted.filter(p => p.cards.length === targets.size && p.cards.every(n => targets.has(key(n))))
+  const matches = sorted.filter(p => p.cards.length === targets.size && p.cards.every(raw => {
+    const parsed = parseTarget(raw)
+    const cur = targets.get(key(parsed.name))
+    return !!cur && cur.count === parsed.count
+  }))
   const selected = matches.find(p => p.name === chosenPreset) || matches[0]
   for (const preset of sorted) {
     const active = preset === selected
     const chip = element('div','chip'+(preset.sect===group?' local':'')+(active?' selected':''))
     const apply = element('button','apply',preset.name)
-    apply.title = preset.cards.join('、')
+    apply.title = preset.cards.map(raw => {
+      const parsed = parseTarget(raw)
+      return parsed.count > 0 ? parsed.name + '×' + parsed.count : parsed.name
+    }).join('、')
     apply.setAttribute('aria-pressed',active)
     apply.onclick = () => {
       if (active) { filter = 'all'; sync([]); return }
@@ -512,15 +554,19 @@ function renderHeader() {
   footer.textContent = '门派 '+pct(live.sect_select_prob || 0)+' · '+live.sect_remaining+' 张　｜　副职 '+pct(live.side_select_prob || 0)+' · '+live.side_remaining+' 张'
   const best = live.recommended_id > 0 && live.hand_advice?.find(row => row.out_id === live.recommended_id)
   if (!best) return
-  if (targets.size > 0 && (targets.has(key(best.out_card)) || targets.has(String(best.out_id)))) return
-  const targeted = targets.size > 0
+  const targetEntry = targets.get(key(best.out_card)) || targets.get(String(best.out_id))
+  const bestOwned = Number(live.owned_counts?.[String(best.out_id)] || 0)
+  const isOverflowTarget = !!(targetEntry && targetEntry.count > 0 && bestOwned > targetEntry.count)
+  if (targetEntry && !isOverflowTarget) return
+  const targeted = targets.size > 0 && !live.all_targets_fulfilled
   const rate = targeted ? best.target_probability : best.current_phase_probability
   const gain = targeted ? best.delta_vs_worst : rate - Math.min(...live.hand_advice.map(a => a.current_phase_probability))
   $('reco').hidden = false
-  $('reco').querySelector('strong').textContent = '✦ 建议换出「'+best.out_card+'」'
+  $('reco').querySelector('strong').textContent = '✦ 建议换出「'+best.out_card+'」'+(isOverflowTarget?'（溢出 '+bestOwned+'/'+targetEntry.count+'）':'')
+  const modeLabel = targeted ? '目标命中 ' : (live.all_targets_fulfilled ? '目标已齐 · 本境 ' : '本境命中 ')
   const detail = gain > 0.00005
-    ? [(targeted?'目标命中 ':'本境命中 ')+pct(rate)+'　相比最差 ', element('b','','+'+(100*gain).toFixed(2)+' 个百分点')]
-    : [(targeted?'目标命中 ':'本境命中 ')+pct(rate)+(live.hand_advice.length===1?'　（仅余此非目标手牌）':'　（同等命中率）')]
+    ? [modeLabel+pct(rate)+'　相比最差 ', element('b','','+'+(100*gain).toFixed(2)+' 个百分点')]
+    : [modeLabel+pct(rate)+(live.hand_advice.length===1?'　（仅余此可换手牌）':'　（同等命中率）')]
   $('reco').querySelector('p').replaceChildren(...detail)
 }
 function renderList() {
@@ -533,11 +579,12 @@ function renderList() {
   const q = $('search').value.trim().replaceAll(/[·•\s]/g,'')
   let rows = live.connected ? live.card_probs.slice() :
     [currentSect(),currentJob()].flatMap((g,i) => (g?.cards || []).map(c => ({...c,deck:i?'side':'sect',remaining:c.initial_copies})))
-  const marked = c => targets.has(key(c.name)) || targets.has(String(c.id))
+  const targetOf = c => targets.get(key(c.name)) || targets.get(String(c.id))
+  const marked = c => !!targetOf(c)
   if (filter === 'star') {
     const present = new Set(rows.flatMap(c => [key(c.name),String(c.id)]))
-    for (const [k,name] of targets)
-      if (!present.has(k)) rows.push({name:String(name),outside:true})
+    for (const [k,entry] of targets)
+      if (!present.has(k)) rows.push({name:entry.name,outside:true})
   }
   rows = rows.filter(c => {
     if (filter === 'star' && !marked(c)) return false
@@ -551,19 +598,59 @@ function renderList() {
   const frag = document.createDocumentFragment()
   for (const c of rows) {
     const locked = c.unlocked === false
-    const star = marked(c)
-    const row = element('button','row'+(locked?' locked':'')+(c.outside?' outside':''))
+    const tEntry = targetOf(c)
+    const star = !!tEntry
+    const wanted = tEntry?.count || 0
+    const owned = live.connected ? Number(c.owned ?? live.owned_counts?.[String(c.id)] ?? 0) : 0
+    const fulfilled = star && wanted > 0 && live.connected && owned >= wanted
+    const overflow = star && wanted > 0 && live.connected && owned > wanted
+    const row = element('div','row'+(locked?' locked':'')+(c.outside?' outside':'')+(fulfilled?' fulfilled':'')+(overflow?' overflow':''))
+    row.setAttribute('role','button')
+    row.tabIndex = 0
     row.setAttribute('aria-pressed',star)
     row.title = c.outside ? '当前牌池没有这张牌，点击移除目标' :
       (c.deck==='side'?'副职':'门派')+' · '+catalog.phase_labels[c.phase-1]+' · '+c.name+
+      (wanted > 0 ? (live.connected ? ' · 目标 '+owned+'/'+wanted+' 张' : ' · 期望 '+wanted+' 张') : '')+
+      (overflow ? '（溢出已纳入换牌）' : fulfilled ? '（已齐，不再计入目标概率）' : '')+
       (c.front_removed?' · 已从前部移除 '+c.front_removed+' 张':'')
     if (c.count_source === 'initial') row.title += ' · 官方未列出，按初始张数推算'
     if (c.count_source === 'live') row.title += ' · 官方剩余张数'
-    row.append(element('span','star',star?'★':'☆'))
+    row.append(element('span','star',fulfilled?'✓':star?'★':'☆'))
     if (c.phase) row.append(element('span','realm p'+c.phase,phase[c.phase]))
     row.append(element('span','name',c.name))
     if (c.front_removed) row.append(element('span','tag','压底'))
+    if (overflow) row.append(element('span','tag over','溢可换'))
     if (c.conditional || c.mutated_from) row.append(element('span','tag',c.conditional?'条件':'变异'))
+    if (star && !c.outside) {
+      const qty = element('span','qty')
+      qty.title = '设置期望张数（点 −/+ 或滚轮；∞ 为不限张数）'
+      const setQuota = nextCount => {
+        const clamped = Math.max(0, Math.min(16, nextCount))
+        const next = new Map(targets)
+        const k = targets.has(key(c.name)) ? key(c.name) : String(c.id)
+        next.set(k, {name:c.name, count:clamped})
+        sync([...next.values()].map(formatTarget))
+      }
+      const minus = element('button','qbtn','−')
+      minus.type = 'button'
+      minus.disabled = wanted === 0
+      minus.setAttribute('aria-label','减少期望张数')
+      minus.onclick = e => { e.stopPropagation(); setQuota(wanted > 1 ? wanted - 1 : 0) }
+      const valText = wanted === 0 ? '∞' : (live.connected ? owned+'/'+wanted : '×'+wanted)
+      const val = element('span','qval',valText)
+      val.onclick = e => { e.stopPropagation(); setQuota(wanted === 0 ? 3 : wanted >= 8 ? 0 : wanted + 1) }
+      const plus = element('button','qbtn','+')
+      plus.type = 'button'
+      plus.disabled = wanted >= 16
+      plus.setAttribute('aria-label','增加期望张数')
+      plus.onclick = e => { e.stopPropagation(); setQuota(wanted + 1) }
+      qty.onwheel = e => {
+        e.preventDefault(); e.stopPropagation()
+        setQuota(e.deltaY < 0 ? Math.min(16, wanted + 1) : (wanted > 1 ? wanted - 1 : 0))
+      }
+      qty.append(minus, val, plus)
+      row.append(qty)
+    }
     let label = ''
     if (c.outside) label = '池外'
     else if (locked) label = '未解锁'
@@ -574,12 +661,14 @@ function renderList() {
       bar.style.width = (c.order_prob/peak*100)+'%'
       row.append(bar)
     }
-    row.onclick = () => {
+    const toggleRow = () => {
       const next = new Map(targets)
       if (star) { next.delete(key(c.name)); next.delete(String(c.id)) }
-      else next.set(key(c.name), c.name)
-      sync([...next.values()])
+      else next.set(key(c.name), {name:c.name, count:0})
+      sync([...next.values()].map(formatTarget))
     }
+    row.onclick = toggleRow
+    row.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleRow() } }
     frag.append(row)
   }
   if (!rows.length) frag.append(element('p','empty',q?'没有匹配的牌':filter==='star'?'点击牌名旁的 ☆，标记目标牌':'尚未选择副职'))
@@ -777,7 +866,7 @@ $('new').onclick = () => {
 $('cancel').onclick = () => $('save').hidden = true
 $('save').onsubmit = e => {
   e.preventDefault()
-  updatePreset({action:'save',name:$('presetName').value.trim(),sect:currentSect()?.id,cards:[...targets.values()]})
+  updatePreset({action:'save',name:$('presetName').value.trim(),sect:currentSect()?.id,cards:serializeTargets()})
 }
 $('prev').onclick = () => $('scroll').scrollBy({left:-200,behavior:'smooth'})
 $('next').onclick = () => $('scroll').scrollBy({left:200,behavior:'smooth'})

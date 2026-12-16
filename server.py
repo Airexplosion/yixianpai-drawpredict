@@ -295,6 +295,7 @@ def enrich_live(live):
         key = card_key(row["name"])
         seen.add(key)
         cards.append(dict(row, unlocked=True))
+    owned_map = live.get("owned_counts") if isinstance(live.get("owned_counts"), dict) else {}
     pool_catalog = live.get("pool_catalog")
     if isinstance(pool_catalog, list) and pool_catalog:
         for card in pool_catalog:
@@ -304,6 +305,7 @@ def enrich_live(live):
             seen.add(key)
             unlocked = card["phase"] <= phase
             cards.append(dict(card, unlocked=unlocked, front_removed=0,
+                              owned=int(owned_map.get(str(card.get("id", "")), 0)),
                               count_source="exhausted" if unlocked else "catalog",
                               remaining=0 if unlocked else card.get("initial_copies", 6 if card["phase"] >= 5 else 8),
                               **probabilities(0.0, 0.0)))
@@ -320,6 +322,7 @@ def enrich_live(live):
                 seen.add(key)
                 unlocked = card["phase"] <= phase
                 cards.append(dict(card, deck=deck, unlocked=unlocked, front_removed=0,
+                                  owned=int(owned_map.get(str(card.get("id", "")), 0)),
                                   count_source="exhausted" if unlocked else "catalog",
                                   remaining=0 if unlocked else card["initial_copies"],
                                   **probabilities(0.0, 0.0)))
@@ -374,14 +377,34 @@ def live_state():
         return {"connected": False}
 
 
+def parse_target_entry(raw):
+    if "*" not in raw:
+        return raw, 0
+    left, right = raw.split("*", 1)
+    if left and "*" not in right and 1 <= len(right) <= 2 and right[0] != "0" and right.isdigit() and 1 <= int(right) <= 16:
+        return left, int(right)
+    return raw, -1
+
+
 def selection(values, allow_ids=False):
     require(isinstance(values, list) and len(values) <= 512, "请提交目标牌列表")
+    seen_names = set()
+    seen_ids = set()
+    out = []
     for value in values:
         if allow_ids and type(value) is int and 0 < value <= 2147483647:
+            if value not in seen_ids:
+                seen_ids.add(value)
+                out.append(value)
             continue
         require(isinstance(value, str) and value.strip() and len(value) <= 64 and
                 value.isprintable() and '"' not in value and "\\" not in value, "牌名无效")
-    return list(dict.fromkeys(values))
+        base_name, wanted = parse_target_entry(value)
+        require(wanted >= 0 and base_name.strip() and "*" not in base_name, "牌名无效")
+        if base_name not in seen_names:
+            seen_names.add(base_name)
+            out.append(f"{base_name}*{wanted}" if wanted > 0 else base_name)
+    return out
 
 
 def preset_state():

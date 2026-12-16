@@ -10,6 +10,7 @@ namespace YxDrawPredict
     {
         public RectTransform Rt;
         public int BaseId;
+        public int Copies;
     }
 
     public sealed class SeasonPoolCard
@@ -33,6 +34,7 @@ namespace YxDrawPredict
         public IntSet ReportedIds;
         public IntIntMap SectCounts;
         public IntIntMap SideCounts;
+        public IntIntMap OwnedCounts;
         public List<HandCardRef> HandCards;
         public List<SeasonPoolCard> PoolCatalog;
 
@@ -63,13 +65,15 @@ namespace YxDrawPredict
                 !SameCatalog(PoolCatalog, other.PoolCatalog) || BeginTs != other.BeginTs || Round != other.Round ||
                 SectId != other.SectId || CareerId != other.CareerId || Phase != other.Phase ||
                 ReplaceChance != other.ReplaceChance || HandCards.Count != other.HandCards.Count ||
-                ReportedIds.Count != other.ReportedIds.Count || !SameCounts(SectCounts, other.SectCounts) || !SameCounts(SideCounts, other.SideCounts))
+                ReportedIds.Count != other.ReportedIds.Count || !SameCounts(SectCounts, other.SectCounts) ||
+                !SameCounts(SideCounts, other.SideCounts) || !SameCounts(OwnedCounts, other.OwnedCounts))
                 return false;
             for (int i = 0; i < ReportedIds.Count; i++)
                 if (!other.ReportedIds.Contains(ReportedIds.At(i))) return false;
             for (int i = 0; i < HandCards.Count; i++)
                 if (HandCards[i] == null || other.HandCards[i] == null ||
-                    HandCards[i].BaseId != other.HandCards[i].BaseId)
+                    HandCards[i].BaseId != other.HandCards[i].BaseId ||
+                    HandCards[i].Copies != other.HandCards[i].Copies)
                     return false;
             return true;
         }
@@ -313,6 +317,44 @@ namespace YxDrawPredict
             return InitialPool.Complete(counts, meta, group, phase);
         }
 
+        static int CardCopies(CardItem item)
+        {
+            if (item == null) return 1;
+            try
+            {
+                CardConfig cc = item.cardConfig;
+                if (cc == null && item.cardInfo != null && item.cardInfo.id > 0)
+                    cc = CardFactory.FindCardConfig(item.cardInfo.id);
+                if (cc != null)
+                {
+                    int r = (int)cc.rarity;
+                    if (r == 1) return 2;
+                    if (r >= 2) return 4;
+                }
+            }
+            catch (Exception) { }
+            return 1;
+        }
+
+        static void RecordOwned(CardItem item, IntIntMap owned, IntSet seenSlots, CardMetaMap metaCache)
+        {
+            if (item == null || item.cardInfo == null || item.cardInfo.id <= 0) return;
+            try
+            {
+                int slotKey = ((int)item.cardInfo.position) * 1024 + item.cardInfo.index;
+                if (!seenSlots.Add(slotKey)) return;
+                int bid = InitialPool.CountKey(BaseId(item.cardInfo.id));
+                if (metaCache.GetOrNull(bid) == null)
+                {
+                    CardInfo ci = LookupCardInfo(bid);
+                    if (ci != null) metaCache.Set(bid, ci);
+                }
+                int copies = CardCopies(item);
+                owned.Set(bid, owned.GetOrZero(bid) + copies);
+            }
+            catch (Exception) { }
+        }
+
         public LiveSnapshot ReadLive(CardMetaMap metaCache)
         {
             BattleManager bm = null;
@@ -417,6 +459,8 @@ namespace YxDrawPredict
             }
 
             var handCards = new List<HandCardRef>();
+            var ownedCounts = new IntIntMap(32);
+            var seenSlots = new IntSet();
             try
             {
                 var rawHand = cp.GetHandCards();
@@ -434,12 +478,50 @@ namespace YxDrawPredict
                                 CardInfo ci = LookupCardInfo(bid);
                                 if (ci != null) metaCache.Set(bid, ci);
                             }
+                            int copies = CardCopies(item);
+                            RecordOwned(item, ownedCounts, seenSlots, metaCache);
                             RectTransform rt = item.movableRT != null ? item.movableRT : item.transform as RectTransform;
-                            handCards.Add(new HandCardRef { Rt = rt, BaseId = bid });
+                            handCards.Add(new HandCardRef { Rt = rt, BaseId = bid, Copies = copies });
                         }
                         catch (Exception) { /* A pooled card was destroyed during layout. */ }
                     }
                 }
+            }
+            catch (Exception) { }
+
+            try
+            {
+                var grids = cp.GetCardGrids();
+                if (grids != null)
+                {
+                    for (int i = 0; i < grids.Count; i++)
+                    {
+                        var gr = grids[i];
+                        if (gr != null) RecordOwned(gr.GetCard(), ownedCounts, seenSlots, metaCache);
+                    }
+                }
+            }
+            catch (Exception) { }
+
+            try
+            {
+                var yp = bp.FindILRSubPanel<Talent199Panel>();
+                if (yp != null && yp.cardGridContainer != null && yp.cardGridContainer.cardGrids != null)
+                {
+                    var yg = yp.cardGridContainer.cardGrids;
+                    for (int i = 0; i < yg.Count; i++)
+                    {
+                        var gr = yg[i];
+                        if (gr != null) RecordOwned(gr.GetCard(), ownedCounts, seenSlots, metaCache);
+                    }
+                }
+            }
+            catch (Exception) { }
+
+            try
+            {
+                var drag = CardItem.draggingCard;
+                if (drag != null) RecordOwned(drag, ownedCounts, seenSlots, metaCache);
             }
             catch (Exception) { }
 
@@ -456,6 +538,7 @@ namespace YxDrawPredict
                 ReportedIds = reported,
                 SectCounts = sectCounts,
                 SideCounts = sideCounts,
+                OwnedCounts = ownedCounts,
                 HandCards = handCards,
                 PoolCatalog = catalog
             };

@@ -30,6 +30,20 @@ internal static class ShareCodec
         return s;
     }
 
+    public const int MaxQuota = 16;
+
+    public static (string Name, int Wanted) ParseTarget(string raw)
+    {
+        int star = raw.IndexOf('*');
+        if (star < 0) return (raw, 0);
+        string name = raw[..star], suffix = raw[(star + 1)..];
+        if (name.Length > 0 && suffix.Length is >= 1 and <= 2 &&
+            suffix[0] != '0' && suffix.All(char.IsAsciiDigit) &&
+            int.TryParse(suffix, out int n) && n is >= 1 and <= MaxQuota)
+            return (name, n);
+        return (raw, -1);
+    }
+
     public static JsonArray Selection(JsonNode? value, bool allowIds = false)
     {
         Require(value is JsonArray { Count: <= 512 }, "请提交目标牌列表");
@@ -46,7 +60,9 @@ internal static class ShareCodec
             string? s = item.Text();
             Require(!string.IsNullOrWhiteSpace(s) && s.EnumerateRunes().Count() <= 64 &&
                 s.EnumerateRunes().All(Printable) && !s.Contains('"') && !s.Contains('\\'), "牌名无效");
-            if (names.Add(s)) result.Add((JsonNode)s);
+            var (baseName, wanted) = ParseTarget(s);
+            Require(wanted >= 0 && !string.IsNullOrWhiteSpace(baseName) && !baseName.Contains('*'), "牌名无效");
+            if (names.Add(baseName)) result.Add((JsonNode)(wanted > 0 ? $"{baseName}*{wanted}" : baseName));
         }
         return result;
     }

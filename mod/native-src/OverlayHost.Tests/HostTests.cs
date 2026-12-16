@@ -112,4 +112,75 @@ public sealed class HostTests
             try { Directory.Delete(tempDir, true); } catch { }
         }
     }
+
+    [Fact]
+    public async Task TargetQuota_Recomputes_And_Unlocks_Fourth_Bamboo_For_Exchange()
+    {
+        string modDir = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../.."));
+        string hostExe = Path.Combine(modDir, "native", "YxDrawOverlayHost.exe");
+        string tempDir = Path.Combine(Path.GetTempPath(), "yxp-quota-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            File.WriteAllText(Path.Combine(tempDir, "live_targets.json"), "[\"剑枝竹*3\",\"云剑•探云\"]", Encoding.UTF8);
+            var start = new ProcessStartInfo(hostExe)
+            {
+                UseShellExecute = false,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                ArgumentList = { "--headless", "--mod-dir", modDir, "--data-dir", tempDir, "--parent-pid", Environment.ProcessId.ToString() }
+            };
+            using var proc = Process.Start(start)!;
+            try
+            {
+                string url = await proc.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(10));
+                Assert.False(string.IsNullOrEmpty(url));
+                using var http = new HttpClient { BaseAddress = new Uri(url) };
+
+                string Snap(int ownedBamboo, int handCopies, int otherId, string otherName) =>
+                    "{\"connected\":true,\"begin_ts\":8888,\"sect_id\":1,\"career_id\":6,\"round\":1,\"phase\":1,\"replace_chance\":3," +
+                    "\"hand_cards\":[{\"id\":2000099,\"name\":\"剑枝竹\",\"copies\":" + handCopies + "},{\"id\":" + otherId + ",\"name\":\"" + otherName + "\",\"copies\":1}]," +
+                    "\"owned_counts\":[[2000099," + ownedBamboo + "],[1000001,1]]," +
+                    "\"counts\":[[2000099," + Math.Max(0, 8 - ownedBamboo) + "],[1000001,7],[1000010,8],[2000098,8]],\"extra_meta\":[]," +
+                    "\"pool_catalog\":[{\"id\":1000001,\"name\":\"云剑•探云\",\"phase\":1,\"deck\":\"sect\",\"initial_copies\":8}," +
+                    "{\"id\":1000010,\"name\":\"剑劈\",\"phase\":1,\"deck\":\"sect\",\"initial_copies\":8}," +
+                    "{\"id\":2000099,\"name\":\"剑枝竹\",\"phase\":1,\"deck\":\"side\",\"initial_copies\":8}," +
+                    "{\"id\":2000098,\"name\":\"归元草\",\"phase\":1,\"deck\":\"side\",\"initial_copies\":8}]}";
+
+                // 1) Owned = 2 (< 3): 剑枝竹 is active target & protected; 剑劈 recommended
+                File.WriteAllText(Path.Combine(tempDir, "live_raw.json"), Snap(2, 1, 1000010, "剑劈"), Encoding.UTF8);
+                var doc1 = System.Text.Json.JsonDocument.Parse(await http.GetStringAsync("api/live"));
+                Assert.Contains(2000099, doc1.RootElement.GetProperty("targets").EnumerateArray().Select(x => x.GetInt32()));
+                Assert.Equal(1000010, doc1.RootElement.GetProperty("recommended_id").GetInt32());
+                double p2 = doc1.RootElement.GetProperty("hand_advice")[0].GetProperty("target_probability").GetDouble();
+
+                // 2) Owned = 3 (== 3): 剑枝竹 removed from active targets, prob drops, still protected (3 - 1 < 3)
+                File.WriteAllText(Path.Combine(tempDir, "live_raw.json"), Snap(3, 1, 1000010, "剑劈"), Encoding.UTF8);
+                var doc2 = System.Text.Json.JsonDocument.Parse(await http.GetStringAsync("api/live"));
+                Assert.DoesNotContain(2000099, doc2.RootElement.GetProperty("targets").EnumerateArray().Select(x => x.GetInt32()));
+                Assert.Equal(1000010, doc2.RootElement.GetProperty("recommended_id").GetInt32());
+                double p3 = doc2.RootElement.GetProperty("hand_advice")[0].GetProperty("target_probability").GetDouble();
+                Assert.True(p3 < p2);
+
+                // 3) Owned = 4 (> 3), 1-star in hand: 4th 剑枝竹 unlocked for exchange (4 - 1 >= 3)!
+                File.WriteAllText(Path.Combine(tempDir, "live_raw.json"), Snap(4, 1, 1000001, "云剑•探云"), Encoding.UTF8);
+                var doc3 = System.Text.Json.JsonDocument.Parse(await http.GetStringAsync("api/live"));
+                Assert.Equal(2000099, doc3.RootElement.GetProperty("recommended_id").GetInt32());
+
+                // 4) Owned = 4, only 2-star in hand (4 - 2 = 2 < 3): stays protected!
+                File.WriteAllText(Path.Combine(tempDir, "live_raw.json"), Snap(4, 2, 1000001, "云剑•探云"), Encoding.UTF8);
+                var doc4 = System.Text.Json.JsonDocument.Parse(await http.GetStringAsync("api/live"));
+                Assert.Equal(0, doc4.RootElement.GetProperty("recommended_id").GetInt32());
+            }
+            finally
+            {
+                if (!proc.HasExited) proc.Kill(true);
+                await proc.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(5));
+            }
+        }
+        finally
+        {
+            try { Directory.Delete(tempDir, true); } catch { }
+        }
+    }
 }

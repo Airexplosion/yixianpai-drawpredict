@@ -101,6 +101,7 @@ internal sealed class Catalog
             seen.Add(Key(c!["name"].Text()!));
             c["unlocked"] = true;
         }
+        var ownedMap = live["owned_counts"] as JsonObject;
         void Append(JsonArray list, string? deck = null)
         {
             foreach (var row in list.OfType<JsonObject>())
@@ -112,6 +113,7 @@ internal sealed class Catalog
                 bool unlocked = level <= phase;
                 c["unlocked"] = unlocked;
                 c["front_removed"] = 0;
+                c["owned"] = ownedMap != null && c["id"].Number() is int oid ? ownedMap[oid.ToString()].Int() : 0;
                 c["count_source"] = unlocked ? "exhausted" : "catalog";
                 c["remaining"] = unlocked ? 0 : c["initial_copies"].Int(level >= 5 ? 6 : 8);
                 c["order_prob"] = 0d;

@@ -50,7 +50,7 @@ namespace YxDrawPredict
             if (ctx.Native != null && ctx.Native.IsAvailable("overlay"))
                 ctx.Native.Call("overlay", "overlay_open", "{}", OnNativeResult);
             else ctx.Log.Warn("加载器未提供 overlay 原生通道，无法自动启动悬浮窗。");
-            ctx.Log.Info("换牌概率推演 v0.5.3 已加载（F8 开关光圈 · F9 呼出/收起牌序玉简）。");
+            ctx.Log.Info("换牌概率推演 v0.6.0 已加载（F8 开关光圈 · F9 呼出/收起牌序玉简，支持目标牌期望张数）。");
         }
 
         void OnNativeResult(string json)
@@ -182,13 +182,22 @@ namespace YxDrawPredict
         {
             if (hand == null || bestId <= 0) { ClearAllHalos(); return; }
             RectTransform newTarget = null;
+            int bestCopies = int.MaxValue;
             for (int i = 0; i < hand.Count; i++)
             {
                 HandCardRef card = hand[i];
                 if (card == null || card.Rt == null) continue;
-                if (newTarget == null && card.BaseId == bestId)
+                int c = card.Copies > 0 ? card.Copies : 1;
+                if (card.BaseId == bestId && c < bestCopies)
+                {
+                    bestCopies = c;
                     newTarget = card.Rt;
-                else if (card.Rt != newTarget)
+                }
+            }
+            for (int i = 0; i < hand.Count; i++)
+            {
+                HandCardRef card = hand[i];
+                if (card != null && card.Rt != null && card.Rt != newTarget)
                     CardHalo.ClearHalo(card.Rt);
             }
             if (_highlight != null && _highlight != newTarget)
@@ -287,9 +296,22 @@ namespace YxDrawPredict
                     if (!firstHand) sb.Append(",");
                     firstHand = false;
                     int id = snap.HandCards[i].BaseId;
+                    int copies = snap.HandCards[i].Copies > 0 ? snap.HandCards[i].Copies : 1;
                     CardInfo ci = _meta.GetOrNull(id);
                     sb.Append("{\"id\":").Append(id.ToString(CultureInfo.InvariantCulture));
-                    sb.Append(",\"name\":\"").Append(EscapeJson(ci != null ? ci.Name : id.ToString(CultureInfo.InvariantCulture))).Append("\"}");
+                    sb.Append(",\"name\":\"").Append(EscapeJson(ci != null ? ci.Name : id.ToString(CultureInfo.InvariantCulture))).Append("\"");
+                    sb.Append(",\"copies\":").Append(copies.ToString(CultureInfo.InvariantCulture)).Append("}");
+                }
+            }
+
+            sb.Append("],\"owned_counts\":[");
+            if (snap.OwnedCounts != null)
+            {
+                for (int i = 0; i < snap.OwnedCounts.Count; i++)
+                {
+                    if (i > 0) sb.Append(",");
+                    sb.Append("[").Append(snap.OwnedCounts.KeyAt(i).ToString(CultureInfo.InvariantCulture));
+                    sb.Append(",").Append(snap.OwnedCounts.ValAt(i).ToString(CultureInfo.InvariantCulture)).Append("]");
                 }
             }
 

@@ -147,6 +147,66 @@ class OverlayHttp(unittest.TestCase):
         self.assertEqual(live2["recommended_id"], 0)
         self.assertEqual((server.DATA_DIR / "live_reco.txt").read_text(encoding="utf-8").strip(), "0")
 
+    def test_target_quota_and_overflow_exchange(self):
+        server.LAST_RECO_WRITTEN[0] = None
+        server.LIVE_ENGINE.__init__()
+        catalog = [
+            dict(id=1000001, name="云剑•探云", phase=1, deck="sect", initial_copies=8),
+            dict(id=1000010, name="剑劈", phase=1, deck="sect", initial_copies=8),
+            dict(id=2000099, name="剑枝竹", phase=1, deck="side", initial_copies=8),
+            dict(id=2000098, name="归元草", phase=1, deck="side", initial_copies=8),
+        ]
+        # Preset + share code round-trip with per-card target count ("剑枝竹*3")
+        saved = self.api("/api/presets", dict(action="save", name="灵植竹", sect="cloud-spirit", cards=["剑枝竹*3", "云剑•探云"]))
+        self.assertEqual(saved["presets"][0]["cards"], ["剑枝竹*3", "云剑•探云"])
+        exported = self.api("/api/share/export", dict(scope="preset", name="灵植竹"))
+        self.assertTrue(exported["ok"])
+        self.api("/api/live-targets", ["剑枝竹*3", "云剑•探云"])
+        # Invalid quota suffixes must be rejected
+        for bad_target in (["剑枝竹*0"], ["剑枝竹*17"], ["剑枝竹*abc"], ["*3"]):
+            with self.assertRaises(HTTPError) as caught:
+                self.api("/api/live-targets", bad_target)
+            self.assertEqual(caught.exception.code, 400)
+
+        def write_snap(owned_bamboo, hand_cards, rnd=1):
+            server.write_data("live_raw.json", dict(
+                connected=True, begin_ts=7777, sect_id=1, career_id=6, round=rnd, phase=1, replace_chance=3,
+                hand_cards=hand_cards,
+                owned_counts=[[2000099, owned_bamboo], [1000001, 1]],
+                counts=[[2000099, max(0, 8 - owned_bamboo)], [1000001, 7], [1000010, 8], [2000098, 8]],
+                extra_meta=[], pool_catalog=catalog,
+            ))
+
+        # 1) Own 2 剑枝竹 (< 3): 剑枝竹 stays active target and protected in hand -> recommend 剑劈
+        write_snap(2, [dict(id=2000099, name="剑枝竹", copies=1), dict(id=1000010, name="剑劈", copies=1)])
+        st1 = self.api("/api/live")
+        self.assertIn(2000099, st1["targets"])
+        self.assertEqual([a["out_id"] for a in st1["hand_advice"]], [1000010])
+        self.assertEqual(st1["recommended_id"], 1000010)
+        p_when_need_bamboo = st1["hand_advice"][0]["target_probability"]
+
+        # 2) Own 3 剑枝竹 (== 3, fulfilled!): 剑枝竹 leaves active targets (prob drops to only 云剑•探云),
+        #    yet 1-star 剑枝竹 in hand is STILL protected (3 - 1 = 2 < 3)!
+        write_snap(3, [dict(id=2000099, name="剑枝竹", copies=1), dict(id=1000010, name="剑劈", copies=1)])
+        st2 = self.api("/api/live")
+        self.assertNotIn(2000099, st2["targets"])
+        self.assertIn(1000001, st2["targets"])
+        self.assertEqual([a["out_id"] for a in st2["hand_advice"]], [1000010])
+        self.assertLess(st2["hand_advice"][0]["target_probability"], p_when_need_bamboo)
+
+        # 3) Own 4 剑枝竹 (> 3, overflow!): 4th 1-star 剑枝竹 (4 - 1 = 3 >= 3) ENTERS exchange pool!
+        write_snap(4, [dict(id=2000099, name="剑枝竹", copies=1), dict(id=1000001, name="云剑•探云", copies=1)])
+        st3 = self.api("/api/live")
+        self.assertNotIn(2000099, st3["targets"])
+        self.assertEqual([a["out_id"] for a in st3["hand_advice"]], [2000099])
+        self.assertEqual(st3["recommended_id"], 2000099)
+
+        # 4) Own 4 剑枝竹, but hand ONLY holds a 2-star 剑枝竹 (copies=2): 4 - 2 = 2 < 3 -> stays protected!
+        write_snap(4, [dict(id=2000099, name="剑枝竹", copies=2), dict(id=1000001, name="云剑•探云", copies=1)])
+        st4 = self.api("/api/live")
+        self.assertEqual(st4["hand_advice"], [])
+        self.assertEqual(st4["recommended_id"], 0)
+
 
     def seed_share(self):
         for name, cards in [("甲", ["剑劈", "云剑·游龙"]), ("乙", ["洗髓丹"]), ("丙", ["剑挡"])]:

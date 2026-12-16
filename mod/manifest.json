@@ -1,9 +1,9 @@
 {
   "id": "com.yx.drawpredict",
   "name": "换牌概率推演",
-  "version": "0.5.3",
+  "version": "0.6.0",
   "author": "yxp",
-  "description": "独立原生侧边牌序玉简，无需 Python。全屏与窗口化全屏自动收起为「玉简」竖排书签边条、贴边滑出/点击展开或按 F9 随时呼出，移出即刻干脆收起；后台独立计算不卡游戏，支持牌序概率、推荐换牌金玉光圈（F8 开关）、五境自动路线与 YXP1 分享码。",
+  "description": "独立原生侧边牌序玉简，无需 Python。支持给单张目标牌设置期望数量（达标后重算概率，多余张自动纳入换牌推荐）；全屏自动收起为「‹ 玉简」书签边条，贴边滑出或按 F9 呼出；支持推荐换牌光圈（F8 开关）、五境自动路线与 YXP1 分享码。",
   "sdkVersion": ">=1.0.0 <2.0.0",
   "sandboxOnly": false,
   "entry": "plugins/DrawPredict.dll",
