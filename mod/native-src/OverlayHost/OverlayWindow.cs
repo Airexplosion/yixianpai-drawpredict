@@ -32,7 +32,7 @@ internal static unsafe class OverlayWindow
     struct Message { public nint Hwnd; public uint Id; public nuint W; public nint L; public uint Time; public int X, Y, Private; }
 
     const string User = "user32", Gdi = "gdi32", Shim = "YxWebView.dll";
-    const uint TimerIdleMs = 60, TimerAnimMs = 16;
+    const uint TimerIdleMs = 50, TimerAnimMs = 16;
 
     [DllImport(User)] static extern bool SetProcessDpiAwarenessContext(nint context);
     [DllImport("shcore")] static extern int GetDpiForMonitor(nint monitor, int kind, out uint x, out uint y);
@@ -53,12 +53,13 @@ internal static unsafe class OverlayWindow
     [DllImport(User)] static extern int GetClassNameW(nint hwnd, char* buffer, int len);
     [DllImport(User)] static extern bool SetWindowPos(nint hwnd, nint after, int x, int y, int width, int height, uint flags);
     [DllImport(User)] static extern bool ShowWindow(nint hwnd, int cmd);
-    [DllImport(User)] static extern bool SetLayeredWindowAttributes(nint hwnd, uint color, byte alpha, uint flags);
+    [DllImport(User)] static extern bool UpdateWindow(nint hwnd);
     [DllImport(User)] static extern int SetWindowRgn(nint hwnd, nint hrgn, bool redraw);
     [DllImport(User)] static extern bool InvalidateRect(nint hwnd, nint rect, bool erase);
     [DllImport(User)] static extern nint BeginPaint(nint hwnd, out PaintStruct ps);
     [DllImport(User)] static extern bool EndPaint(nint hwnd, ref PaintStruct ps);
     [DllImport(User)] static extern int FillRect(nint hdc, ref Rect rect, nint brush);
+    [DllImport(User, CharSet = CharSet.Unicode)] static extern int DrawTextW(nint hdc, string text, int count, ref Rect rect, uint format);
     [DllImport(User)] static extern ushort RegisterClassW(ref Class cls);
     [DllImport(User)] static extern bool UnregisterClassW(char* name, nint instance);
     [DllImport(User, CharSet = CharSet.Unicode)] static extern nint CreateWindowExW(uint ex, char* cls, string title, uint style,
@@ -77,6 +78,11 @@ internal static unsafe class OverlayWindow
     [DllImport("kernel32")] static extern nint GetModuleHandleW(nint name);
     [DllImport(Gdi)] static extern nint CreateSolidBrush(uint color);
     [DllImport(Gdi)] static extern nint CreateRectRgn(int x1, int y1, int x2, int y2);
+    [DllImport(Gdi, CharSet = CharSet.Unicode)] static extern nint CreateFontW(int height, int width, int esc, int orient,
+        int weight, uint italic, uint underline, uint strike, uint charset, uint outPrec, uint clipPrec, uint quality, uint pitch, string face);
+    [DllImport(Gdi)] static extern nint SelectObject(nint hdc, nint obj);
+    [DllImport(Gdi)] static extern int SetBkMode(nint hdc, int mode);
+    [DllImport(Gdi)] static extern uint SetTextColor(nint hdc, uint color);
     [DllImport(Gdi)] static extern bool DeleteObject(nint obj);
     [DllImport(Shim, CharSet = CharSet.Unicode, ExactSpelling = true)] static extern int wv_create(nint hwnd, string url, string dir, out nint handle);
     [DllImport(Shim)] static extern void wv_resize(nint handle, int width, int height);
@@ -89,6 +95,7 @@ internal static unsafe class OverlayWindow
     static readonly EdgeDrawer Drawer = new();
     static nint mainHwnd, view, game, tabHwnd, lastFg;
     static int parent, bestArea;
+    static double tabScale = 1.0;
     static bool left, shown, tabShown, pinned, inputLocked, userHidden;
     static bool? notifiedDrawer;
     static uint timerInterval;
@@ -176,15 +183,16 @@ internal static unsafe class OverlayWindow
         if (tabHwnd == 0) return;
         if (!tabShown || lastTab != box)
         {
-            SetWindowPos(tabHwnd, -1, box.L, box.T, box.Width, box.Height, 0x10);
-            if (!tabShown) ShowWindow(tabHwnd, 4); // SW_SHOWNOACTIVATE
+            // SWP_NOACTIVATE (0x10) | SWP_SHOWWINDOW (0x40) atomically moves, raises topmost, and shows.
+            SetWindowPos(tabHwnd, -1, box.L, box.T, box.Width, box.Height, 0x50);
             InvalidateRect(tabHwnd, 0, false);
+            UpdateWindow(tabHwnd);
             tabShown = true;
             lastTab = box;
         }
         else if (forceTopmost)
         {
-            // Fullscreen scene transitions can push the game above topmost tool windows.
+            // Fullscreen/windowed-fullscreen transitions can push the game above topmost tool windows.
             SetWindowPos(tabHwnd, -1, 0, 0, 0, 0, 0x13);
         }
     }
@@ -245,6 +253,7 @@ internal static unsafe class OverlayWindow
         Monitor info = new() { Size = sizeof(Monitor) };
         if (!GetMonitorInfoW(monitor, ref info)) return;
         double scale = GetDpiForMonitor(monitor, 0, out var dpi, out _) == 0 && dpi > 0 ? dpi / 96d : 1;
+        tabScale = scale;
 
         GetCursorPos(out var pt);
         bool mouseDown = ((GetAsyncKeyState(0x01) | GetAsyncKeyState(0x02)) & 0x8000) != 0;
@@ -296,9 +305,14 @@ internal static unsafe class OverlayWindow
     {
         switch (id)
         {
+            case 0x0014: // WM_ERASEBKGND
+                return 1;
             case 0x0021: // WM_MOUSEACTIVATE -> do not steal focus from the game
                 return 3; // MA_NOACTIVATE
-            case 0x0201: // WM_LBUTTONDOWN -> click edge tab to immediately slide out
+            case 0x0200: // WM_MOUSEMOVE -> trigger hover check immediately
+                if (mainHwnd != 0 && view != 0) Follow(mainHwnd);
+                return 0;
+            case 0x0201: // WM_LBUTTONDOWN -> click edge bookmark to expand immediately
                 if (mainHwnd != 0)
                 {
                     userHidden = false;
@@ -311,11 +325,17 @@ internal static unsafe class OverlayWindow
                 nint hdc = BeginPaint(hwnd, out var ps);
                 if (hdc != 0 && GetClientRect(hwnd, out var r))
                 {
-                    nint bg = CreateSolidBrush(0x181512);      // deep ink #121518
-                    nint gold = CreateSolidBrush(0x64b3d8);    // antique gold #d8b364
-                    nint jade = CreateSolidBrush(0x98b872);    // jade accent #72b898
+                    nint bg = CreateSolidBrush(0x1b1713);      // ink slip #13171b
+                    nint inner = CreateSolidBrush(0x28231c);   // warm ink highlight #1c2328
+                    nint gold = CreateSolidBrush(0x69b8df);    // bright antique gold #dfb869
+                    nint jade = CreateSolidBrush(0x96ba6f);    // celadon jade #6fba96
                     FillRect(hdc, ref r, bg);
-                    // Crisp antique-gold inner edge + top/bottom caps
+
+                    // Subtle inner panel tint
+                    Rect body = new() { L = 2, T = 2, R = Math.Max(3, r.R - 2), B = Math.Max(3, r.B - 2) };
+                    FillRect(hdc, ref body, inner);
+
+                    // Crisp 2px antique-gold border facing game + top/bottom caps
                     Rect edge = left
                         ? new Rect { L = r.R - 2, T = 0, R = r.R, B = r.B }
                         : new Rect { L = 0, T = 0, R = 2, B = r.B };
@@ -324,24 +344,33 @@ internal static unsafe class OverlayWindow
                     Rect bot = new() { L = 0, T = r.B - 2, R = r.R, B = r.B };
                     FillRect(hdc, ref top, gold);
                     FillRect(hdc, ref bot, gold);
-                    // Centered subtle chevron (< on right edge, > on left edge)
-                    int cy = r.Height / 2;
-                    int cx = r.Width / 2;
-                    for (int d = -4; d <= 4; d++)
-                    {
-                        int step = Math.Abs(d);
-                        int px = left ? (cx + 2 - step / 2) : (cx - 2 + step / 2);
-                        Rect dot = new() { L = Math.Clamp(px, 2, r.R - 3), T = cy + d * 2, R = Math.Clamp(px + 2, 3, r.R - 2), B = cy + d * 2 + 2 };
-                        FillRect(hdc, ref dot, gold);
-                    }
-                    // Top & bottom subtle jade grip accents
-                    int gx = Math.Clamp(cx - 1, 2, r.R - 4);
-                    Rect g1 = new() { L = gx, T = Math.Max(8, cy - 28), R = gx + 2, B = Math.Max(14, cy - 16) };
-                    Rect g2 = new() { L = gx, T = Math.Min(r.B - 14, cy + 16), R = gx + 2, B = Math.Min(r.B - 8, cy + 28) };
-                    FillRect(hdc, ref g1, jade);
-                    FillRect(hdc, ref g2, jade);
+
+                    // Subtle celadon hairline beside the gold edge
+                    Rect accent = left
+                        ? new Rect { L = r.R - 4, T = 4, R = r.R - 3, B = r.B - 4 }
+                        : new Rect { L = 3, T = 4, R = 4, B = r.B - 4 };
+                    if (accent.R > accent.L && accent.B > accent.T) FillRect(hdc, ref accent, jade);
+
+                    // Vertical gold label "玉" / "简" + subtle arrow
+                    int fontPx = Math.Max(12, (int)Math.Round(13 * tabScale));
+                    nint font = CreateFontW(-fontPx, 0, 0, 0, 700, 0, 0, 0, 1, 0, 0, 5, 0, "Microsoft YaHei UI");
+                    nint oldFont = font != 0 ? SelectObject(hdc, font) : 0;
+                    SetBkMode(hdc, 1); // TRANSPARENT
+                    SetTextColor(hdc, 0x87d0f2); // bright warm gold #f2d087
+                    int x1 = left ? 0 : 3, x2 = left ? r.R - 3 : r.R;
+                    int seg = r.Height / 4;
+                    Rect rArrow = new() { L = x1, T = 6, R = x2, B = 6 + seg };
+                    Rect rYu = new() { L = x1, T = r.Height / 2 - seg, R = x2, B = r.Height / 2 + 2 };
+                    Rect rJian = new() { L = x1, T = r.Height / 2 - 2, R = x2, B = r.Height / 2 + seg };
+                    DrawTextW(hdc, left ? "›" : "‹", -1, ref rArrow, 0x25); // DT_CENTER|DT_VCENTER|DT_SINGLELINE
+                    DrawTextW(hdc, "玉", -1, ref rYu, 0x25);
+                    DrawTextW(hdc, "简", -1, ref rJian, 0x25);
+                    if (oldFont != 0) SelectObject(hdc, oldFont);
+                    if (font != 0) DeleteObject(font);
+
                     DeleteObject(jade);
                     DeleteObject(gold);
+                    DeleteObject(inner);
                     DeleteObject(bg);
                 }
                 EndPaint(hwnd, ref ps);
@@ -436,9 +465,9 @@ internal static unsafe class OverlayWindow
                 return 1;
             }
             mainHwnd = hwnd;
-            // WS_EX_TOPMOST (0x8) | WS_EX_TOOLWINDOW (0x80) | WS_EX_LAYERED (0x80000) | WS_EX_NOACTIVATE (0x08000000)
-            tabHwnd = CreateWindowExW(0x08080088, tabName, "", 0x80000000, 0, 0, 12, 116, 0, 0, inst, 0);
-            if (tabHwnd != 0) SetLayeredWindowAttributes(tabHwnd, 0, 228, 0x02);
+            // Non-layered topmost tool window (0x08000088 = WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST)
+            // so DWM MPO never drops it over borderless / maximized windowed-fullscreen games.
+            tabHwnd = CreateWindowExW(0x08000088, tabName, "", 0x80000000, 0, 0, 22, 116, 0, 0, inst, 0);
 
             using var cancel = new ManualResetEventSlim();
             var watcher = new Thread(() =>

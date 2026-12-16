@@ -301,7 +301,7 @@ document.querySelector('.pywebview-drag-region')?.addEventListener('mousedown', 
     window.chrome?.webview?.postMessage('drag')
 })
 const postHost = msg => window.chrome?.webview?.postMessage(msg)
-let hostLocked = false
+let hostLocked = false, lastTypeAt = 0, unlockTimer = 0
 function syncInputLock() {
   const el = document.activeElement
   const locked = !!(el && el.matches('input,textarea:not([readonly]),select,[contenteditable]'))
@@ -309,9 +309,24 @@ function syncInputLock() {
   hostLocked = locked
   postHost(locked ? 'lock:1' : 'lock:0')
 }
-document.addEventListener('focusin', syncInputLock)
+document.addEventListener('keydown', () => { lastTypeAt = Date.now() })
+document.addEventListener('input', () => { lastTypeAt = Date.now() })
+document.addEventListener('focusin', () => { clearTimeout(unlockTimer); syncInputLock() })
 document.addEventListener('focusout', () => setTimeout(syncInputLock, 0))
+document.documentElement.addEventListener('mouseenter', () => clearTimeout(unlockTimer))
+document.documentElement.addEventListener('mouseleave', () => {
+  clearTimeout(unlockTimer)
+  if (document.activeElement !== $('search')) return
+  const wait = Math.max(0, 350 - (Date.now() - lastTypeAt))
+  unlockTimer = setTimeout(() => {
+    if (document.activeElement === $('search') && Date.now() - lastTypeAt >= 300) {
+      $('search').blur()
+      syncInputLock()
+    }
+  }, wait)
+})
 window.addEventListener('blur', () => {
+  clearTimeout(unlockTimer)
   if (!hostLocked) return
   hostLocked = false
   postHost('lock:0')
