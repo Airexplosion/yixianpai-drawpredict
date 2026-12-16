@@ -103,6 +103,25 @@ namespace YxDrawPredict
             }
         }
 
+        public static bool IsGrowthBaseId(int baseId)
+        {
+            return (baseId >= 9000001 && baseId <= 9000013)
+                || (baseId >= 9000016 && baseId <= 9000027);
+        }
+
+        public static int CopiesForCard(int rarity, bool isAutoGrowth)
+        {
+            if (isAutoGrowth) return 1;
+            if (rarity == 1) return 2;
+            if (rarity >= 2) return 4;
+            return 1;
+        }
+
+        public static bool IsBetterHaloCandidate(int rarity, int copies, int bestRarity, int bestCopies)
+        {
+            return rarity < bestRarity || (rarity == bestRarity && copies < bestCopies);
+        }
+
         // The counter can be sparse. A reported zero is authoritative, just like
         // a positive count. Return the initial mass for cumulative deck selection.
         public static int Complete(IntIntMap counts, CardMetaMap meta, int group, int phase)

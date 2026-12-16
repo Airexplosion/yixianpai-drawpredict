@@ -203,5 +203,41 @@ namespace YxDrawPredict.Tests
             Assert.Equal(32, sect.CumulativeAdded);
             Assert.Equal(0, sect.FrontRemovedSinceShuffle.Count);
         }
+
+        [Fact]
+        public void AutoGrowthPlantsStayOneCopyAcrossAutoUpgrades()
+        {
+            // Plant Master growth cards (e.g. 剑枝竹 9000003, 神秘种子 9000006, mutated 硬枝竹 9000018)
+            Assert.True(InitialPool.IsGrowthBaseId(9000003));
+            Assert.True(InitialPool.IsGrowthBaseId(9000006));
+            Assert.True(InitialPool.IsGrowthBaseId(9000018));
+            // Non-growth Plant Master cards (灵植浇灌 9000014, 空间灵田 9000015) and sect cards are mergeable
+            Assert.False(InitialPool.IsGrowthBaseId(9000014));
+            Assert.False(InitialPool.IsGrowthBaseId(9000015));
+            Assert.False(InitialPool.IsGrowthBaseId(1000001));
+
+            // Auto-growing plants always count as 1 copy at Lv1/Lv2/Lv3
+            Assert.Equal(1, InitialPool.CopiesForCard(0, true));
+            Assert.Equal(1, InitialPool.CopiesForCard(1, true));
+            Assert.Equal(1, InitialPool.CopiesForCard(2, true));
+
+            // Normal mergeable cards still scale 1 -> 2 -> 4
+            Assert.Equal(1, InitialPool.CopiesForCard(0, false));
+            Assert.Equal(2, InitialPool.CopiesForCard(1, false));
+            Assert.Equal(4, InitialPool.CopiesForCard(2, false));
+        }
+
+        [Fact]
+        public void HaloSelectionPrefersLowestRarityBeforeCopies()
+        {
+            // Lv1 (rarity 0, copies 1) beats Lv2 (rarity 1, copies 1) for growth plants
+            Assert.True(InitialPool.IsBetterHaloCandidate(0, 1, 1, 1));
+            Assert.False(InitialPool.IsBetterHaloCandidate(1, 1, 0, 1));
+            // Lv2 beats Lv3
+            Assert.True(InitialPool.IsBetterHaloCandidate(1, 1, 2, 1));
+            // Equal rarity breaks ties by smaller copies
+            Assert.True(InitialPool.IsBetterHaloCandidate(1, 1, 1, 2));
+            Assert.False(InitialPool.IsBetterHaloCandidate(1, 1, 1, 1));
+        }
     }
 }

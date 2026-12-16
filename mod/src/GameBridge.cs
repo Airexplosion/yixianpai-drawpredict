@@ -11,6 +11,7 @@ namespace YxDrawPredict
         public RectTransform Rt;
         public int BaseId;
         public int Copies;
+        public int Rarity;
     }
 
     public sealed class SeasonPoolCard
@@ -317,20 +318,52 @@ namespace YxDrawPredict
             return InitialPool.Complete(counts, meta, group, phase);
         }
 
+        static int CardRarity(CardItem item)
+        {
+            if (item == null) return 0;
+            try
+            {
+                CardConfig cc = item.cardConfig;
+                int cardId = item.cardInfo != null ? item.cardInfo.id : 0;
+                if (cc == null && cardId > 0)
+                    cc = CardFactory.FindCardConfig(cardId);
+                if (cc != null && cc.rarity >= 0) return cc.rarity;
+                if (cardId > 0) return CardFactory.GetCardRarity(cardId);
+            }
+            catch (Exception) { }
+            return 0;
+        }
+
+        static bool IsAutoGrowthCard(CardConfig cc, int cardId)
+        {
+            if (cc != null && cc.subcategory == Subcategory.Growth) return true;
+            int rawId = cardId > 0 ? cardId : (cc != null ? cc.id : 0);
+            int baseId = rawId > 0 ? BaseId(rawId) : 0;
+            if (baseId > 0 && (cc == null || baseId != cc.id))
+            {
+                try
+                {
+                    CardConfig baseCc = CardFactory.FindCardConfig(baseId);
+                    if (baseCc != null && baseCc.subcategory == Subcategory.Growth) return true;
+                }
+                catch (Exception) { }
+            }
+            return baseId > 0 && InitialPool.IsGrowthBaseId(baseId);
+        }
+
         static int CardCopies(CardItem item)
         {
             if (item == null) return 1;
             try
             {
+                int cardId = item.cardInfo != null ? item.cardInfo.id : 0;
                 CardConfig cc = item.cardConfig;
-                if (cc == null && item.cardInfo != null && item.cardInfo.id > 0)
-                    cc = CardFactory.FindCardConfig(item.cardInfo.id);
-                if (cc != null)
-                {
-                    int r = (int)cc.rarity;
-                    if (r == 1) return 2;
-                    if (r >= 2) return 4;
-                }
+                if (cc == null && cardId > 0)
+                    cc = CardFactory.FindCardConfig(cardId);
+                int rarity = cc != null && cc.rarity >= 0
+                    ? cc.rarity
+                    : (cardId > 0 ? CardFactory.GetCardRarity(cardId) : 0);
+                return InitialPool.CopiesForCard(rarity, IsAutoGrowthCard(cc, cardId));
             }
             catch (Exception) { }
             return 1;
@@ -479,9 +512,10 @@ namespace YxDrawPredict
                                 if (ci != null) metaCache.Set(bid, ci);
                             }
                             int copies = CardCopies(item);
+                            int rarity = CardRarity(item);
                             RecordOwned(item, ownedCounts, seenSlots, metaCache);
                             RectTransform rt = item.movableRT != null ? item.movableRT : item.transform as RectTransform;
-                            handCards.Add(new HandCardRef { Rt = rt, BaseId = bid, Copies = copies });
+                            handCards.Add(new HandCardRef { Rt = rt, BaseId = bid, Copies = copies, Rarity = rarity });
                         }
                         catch (Exception) { /* A pooled card was destroyed during layout. */ }
                     }

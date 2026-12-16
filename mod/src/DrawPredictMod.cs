@@ -50,7 +50,7 @@ namespace YxDrawPredict
             if (ctx.Native != null && ctx.Native.IsAvailable("overlay"))
                 ctx.Native.Call("overlay", "overlay_open", "{}", OnNativeResult);
             else ctx.Log.Warn("加载器未提供 overlay 原生通道，无法自动启动悬浮窗。");
-            ctx.Log.Info("换牌概率推演 v0.6.0 已加载（F8 开关光圈 · F9 呼出/收起牌序玉简，支持目标牌期望张数）。");
+            ctx.Log.Info("换牌概率推演 v0.6.1 已加载（F8 开关光圈 · F9 呼出/收起牌序玉简，支持目标牌期望张数）。");
         }
 
         void OnNativeResult(string json)
@@ -182,14 +182,17 @@ namespace YxDrawPredict
         {
             if (hand == null || bestId <= 0) { ClearAllHalos(); return; }
             RectTransform newTarget = null;
+            int bestRarity = int.MaxValue;
             int bestCopies = int.MaxValue;
             for (int i = 0; i < hand.Count; i++)
             {
                 HandCardRef card = hand[i];
                 if (card == null || card.Rt == null) continue;
+                int r = card.Rarity >= 0 ? card.Rarity : 0;
                 int c = card.Copies > 0 ? card.Copies : 1;
-                if (card.BaseId == bestId && c < bestCopies)
+                if (card.BaseId == bestId && InitialPool.IsBetterHaloCandidate(r, c, bestRarity, bestCopies))
                 {
+                    bestRarity = r;
                     bestCopies = c;
                     newTarget = card.Rt;
                 }
