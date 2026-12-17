@@ -159,9 +159,13 @@ namespace YxDrawPredict
         public void Detach()
         {
             if (_panel == null) return;
-            _panel.onBeginReplaceCard.RemoveListener(BeginExchange);
-            _panel.onReplaceCardSuccess.RemoveListener(Exchanged);
-            _panel.onDealCard.RemoveListener(Owned);
+            try
+            {
+                _panel.onBeginReplaceCard.RemoveListener(BeginExchange);
+                _panel.onReplaceCardSuccess.RemoveListener(Exchanged);
+                _panel.onDealCard.RemoveListener(Owned);
+            }
+            catch (Exception) { }
             _panel = null;
             _pending = 0;
         }

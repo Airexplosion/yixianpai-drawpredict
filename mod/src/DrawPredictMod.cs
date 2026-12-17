@@ -49,13 +49,15 @@ namespace YxDrawPredict
 
             _dataDir = null;
             _enabled = true;
-            bool english = InternalSettingsManager.settings?.language == LanguageType.English;
+            bool english = false;
+            try { english = InternalSettingsManager.settings?.language == LanguageType.English; }
+            catch (Exception) { }
             _overlayOptions = english ? "{\"english\":true}" : "{}";
             _englishNames = english ? new Dictionary<int, string>() : null;
             if (ctx.Native != null && ctx.Native.IsAvailable("overlay"))
                 ctx.Native.Call("overlay", "overlay_open", _overlayOptions, OnNativeResult);
             else ctx.Log.Warn("加载器未提供 overlay 原生通道，无法自动启动悬浮窗。");
-            ctx.Log.Info("换牌概率推演 v0.6.1 已加载（F8 开关光圈 · F9 呼出/收起牌序玉简，支持目标牌期望张数）。");
+            ctx.Log.Info("换牌概率推演 v0.7.0 已加载（F8 开关光圈 · F9 呼出/收起牌序玉简，支持中英切换与联合牌序推演）。");
         }
 
         void OnNativeResult(string json)

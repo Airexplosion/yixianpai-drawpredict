@@ -60,7 +60,7 @@ internal sealed class LiveSessionEngine(Catalog catalog)
                     var row = new JsonObject { ["id"]=id, ["name"]=name, ["phase"]=p,
                         ["deck"]=deck, ["initial_copies"]=copies };
                     if (english.TryGetValue(id,out var label)) row["name_en"] = label;
-                    pool.Add(row);
+                    pool.Add((JsonNode)row);
                 }
             }
 
