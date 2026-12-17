@@ -13,7 +13,9 @@ internal sealed class Catalog
     };
     readonly JsonObject fallback;
     readonly Files files;
+    readonly Dictionary<int,string> namesById = [];
     public bool English { get; }
+    public string? Name(int id) => namesById.GetValueOrDefault(id);
     public string Key(string name)
     {
         name = name.Replace('·', '•');
@@ -26,6 +28,10 @@ internal sealed class Catalog
         English = english;
         var data = Files.Decode(File.ReadAllBytes(Path.Combine(mod, "data", "card_pool.json")))!;
         fallback = Build(data, null);
+        // Generated rewards (including other side jobs) need not be in the two live piles.
+        if (new Files(Path.Combine(mod, "data")).Load("card_id_map.json") is JsonObject names)
+            foreach (var (key, value) in names)
+                if (int.TryParse(key, out int id) && value.Text() is string name) namesById[id] = name;
     }
 
     JsonObject Build(JsonNode? data, Dictionary<string,List<JsonObject>>? season, JsonObject? names = null)

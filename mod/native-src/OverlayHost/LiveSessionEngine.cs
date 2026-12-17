@@ -3,6 +3,7 @@ namespace YxDraw;
 internal sealed class LiveSessionEngine(Catalog catalog)
 {
     Deck sect = new(), side = new();
+    ExchangeHistory? history;
     long begin;
     int round, phase, career, chances, sectId, oldSideMass, sideFloor = 1;
     bool first = true;
@@ -25,7 +26,7 @@ internal sealed class LiveSessionEngine(Catalog catalog)
         return sum + error;
     }
 
-    public JsonObject Process(JsonObject raw, JsonArray targets)
+    public JsonObject Process(JsonObject raw, JsonArray targets, bool rawChanged = true)
     {
         if (raw["connected"].Bool() != true)
             return Cached = new JsonObject { ["connected"]=false };
@@ -33,7 +34,8 @@ internal sealed class LiveSessionEngine(Catalog catalog)
         int rnd = raw["round"].Int(1), level = Math.Clamp(raw["phase"].Int(1),1,5);
         int group = raw["sect_id"].Int(), job = raw["career_id"].Int();
         int replace = Math.Max(0, raw["replace_chance"].Int());
-        bool reset = Cached["connected"].Bool() != true || ts != begin || sectId != group || rnd < round;
+        bool orderedEvents = raw["exchanges"].Number() != null;
+        bool reset = orderedEvents != (history != null) || Cached["connected"].Bool() != true || ts != begin || sectId != group || rnd < round;
         bool switched = !reset && career != job;
         int floor = reset ? 1 : switched ? (career != 0 ? Math.Max(1,level-1) : 1) : sideFloor;
 
@@ -62,14 +64,15 @@ internal sealed class LiveSessionEngine(Catalog catalog)
                 }
             }
 
-        List<(int Id, string Name, int Copies)> hand = [];
+        List<HandCard> hand = [];
         foreach (var h in Rows("hand_cards").OfType<JsonObject>())
             if (h["id"].Number() is int id && id > 0)
             {
                 string name = h["name"].Text() is { Length: > 0 } nm ? nm : meta.GetValueOrDefault(id)?.Name ?? id.ToString();
                 int copies = h.ContainsKey("copies") && h["copies"].Number() is int cp && cp is >= 1 and <= 16 ? cp : 1;
                 if (catalog.English && h["name_en"].Text() is string en) english[id] = en;
-                hand.Add((id, name, copies));
+                if (orderedEvents && name == id.ToString()) name = catalog.Name(id) ?? name;
+                hand.Add(new(id,name,copies,h["raw_id"].Int(id),h["level"].Int(1),h["exchangeable"].Bool() != false));
             }
 
         // Owned copies per BaseId across hand + board + jade bottle + dragging.
@@ -83,13 +86,13 @@ internal sealed class LiveSessionEngine(Catalog catalog)
         }
         else
         {
-            foreach (var (id, _, copies) in hand)
-                ownedById[id] = ownedById.GetValueOrDefault(id) + copies;
+            foreach (var h in hand)
+                ownedById[h.Id] = ownedById.GetValueOrDefault(h.Id) + h.Copies;
         }
         Dictionary<string,int> ownedByKey = [];
         foreach (var (oid, oc) in ownedById)
         {
-            string? nm = meta.GetValueOrDefault(oid)?.Name ?? hand.FirstOrDefault(h => h.Id == oid).Name;
+            string? nm = meta.GetValueOrDefault(oid)?.Name ?? hand.FirstOrDefault(h => h.Id == oid).Name ?? catalog.Name(oid);
             if (!string.IsNullOrEmpty(nm))
             {
                 string k = catalog.Key(nm);
@@ -157,36 +160,50 @@ internal sealed class LiveSessionEngine(Catalog catalog)
         bool allFulfilled = hasAnyTarget && !hasUnfulfilledTarget;
 
         // Parse and validate the whole snapshot before committing transitions.
-        bool newRound = !reset && rnd > round;
-        bool bt = !reset && level > phase;
-        bool mid = !(reset || newRound || bt);
-        bool exchange = mid && replace < chances;
         if (reset)
         {
             sect = new();
             side = new();
             oldSideMass = 0;
+            history = orderedEvents ? new ExchangeHistory([sect,side],catalog) : null;
         }
-        if (reset || newRound) first = true;
-        if (switched)
+        Deck[] decks = [sect,side];
+        var state = new ExchangeState(raw,replace,raw["exchanges"].Int() == 0);
+        if (history != null)
         {
-            oldSideMass = side.Cumulative;
-            side = new() { Cumulative = oldSideMass };
+            first = state.First;
+            if (rawChanged || reset) history.Sync(raw,meta,pool,hand,[sc,jc],level,rnd,switched,state);
         }
-        bool sf = sect.Sync(sc, bt, exchange, si, mid, false);
-        bool jf = side.Sync(jc, bt, exchange, oldSideMass + ji, mid, true);
-        var names = hand.Select(h => h.Name).ToArray();
-        bool refund = mid && replace > chances && new[] {"练笔","融汇宝珠","玄冥之水","算无遗策"}
-            .Any(n => lastHand.Count(x => x == n) > names.Count(x => x == n));
-        if (exchange || sf || jf || refund) first = false;
-        lastHand = names;
+        else
+        {
+            // Older recordings provide only counts. Keep their original inference
+            // and the Python research model's interpretation of count drops.
+            bool newRound = !reset && rnd > round;
+            bool bt = !reset && level > phase;
+            bool mid = !(reset || newRound || bt);
+            bool exchange = mid && replace < chances;
+            if (reset || newRound) first = true;
+            if (switched)
+            {
+                oldSideMass = side.Cumulative;
+                side = new() { Cumulative = oldSideMass };
+            }
+            bool sf = sect.Sync(sc, bt, exchange, si, mid, false);
+            bool jf = side.Sync(jc, bt, exchange, oldSideMass + ji, mid, true);
+            var names = hand.Select(h => h.Name).ToArray();
+            bool refund = mid && replace > chances && new[] {"练笔","融汇宝珠","玄冥之水","算无遗策"}
+                .Any(n => lastHand.Count(x => x == n) > names.Count(x => x == n));
+            if (exchange || sf || jf || refund) first = false;
+            lastHand = names;
+        }
         lastCounts = new(sc);
         foreach (var (id,n) in jc) lastCounts[id] = n;
         (begin,round,phase,sectId,career,chances,sideFloor) = (ts,rnd,level,group,job,replace,floor);
 
-        double sp = Deck.SectWeight(sect, side);
-        var order = Deck.Predict(sect, side, meta, phase, first, true);
-        var uniform = Deck.Predict(sect, side, meta, phase, first, false);
+        var options = state.Options(meta,phase);
+        double sp = history != null ? DrawOrder.SectWeight(decks,options) : Deck.SectWeight(sect,side);
+        var order = history?.Order.Predict(decks,options) ?? Deck.Predict(sect,side,meta,phase,first,true);
+        var uniform = history?.Order.Predict(decks,options,true) ?? Deck.Predict(sect,side,meta,phase,first,false);
         var cards = ArrayOf(sc.Keys.Concat(jc.Keys).OrderByDescending(id => order.GetValueOrDefault(id))
             .ThenBy(id => meta[id].Name, StringComparer.Ordinal).Select(id =>
             {
@@ -201,35 +218,59 @@ internal sealed class LiveSessionEngine(Catalog catalog)
                 return row;
             }));
 
-        // Track minimum copy-tier per BaseId in hand (e.g., if hand has both Lv2 and Lv1, exchanging Lv1 drops owned by 1).
-        Dictionary<int,int> minHandCopies = [];
-        foreach (var (id, _, copies) in hand)
-            minHandCopies[id] = minHandCopies.TryGetValue(id, out int prev) ? Math.Min(prev, copies) : copies;
-
-        bool IsProtected(int id, string name)
+        bool IsProtected(HandCard card)
         {
-            string k = catalog.Key(name);
-            bool isTarget = quotaById.TryGetValue(id, out int wanted);
-            if (!isTarget) isTarget = quotaByKey.TryGetValue(k, out wanted);
-            if (!isTarget) return false;
-            if (wanted <= 0) return true; // unlimited target: always protect
-            int owned = Math.Max(ownedById.GetValueOrDefault(id), ownedByKey.GetValueOrDefault(k));
-            int cost = minHandCopies.GetValueOrDefault(id, 1);
-            // Protect unless exchanging the smallest copy in hand still leaves >= wanted copies!
-            return owned - cost < wanted;
+            string k = catalog.Key(card.Name);
+            if (!quotaById.TryGetValue(card.Id, out int wanted) && !quotaByKey.TryGetValue(k, out wanted)) return false;
+            int owned = Math.Max(ownedById.GetValueOrDefault(card.Id), ownedByKey.GetValueOrDefault(k));
+            return wanted <= 0 || owned - card.Copies < wanted;
+        }
+
+        bool Wanted(int id)
+        {
+            if (activeTargetIds.Contains(id)) return true;
+            var name = meta.GetValueOrDefault(id)?.Name ?? history?.Added.GetValueOrDefault(id)?.Name ?? catalog.Name(id);
+            if (name == null) return false;
+            var key = catalog.Key(name);
+            return quotaByKey.TryGetValue(key,out int wanted) && (wanted == 0 || ownedByKey.GetValueOrDefault(key) < wanted);
         }
 
         List<Advice> rows = [];
-        if (chances > 0 && order.Count != 0)
-            foreach (var (id, name, _) in hand.DistinctBy(h => h.Id))
+        if (raw["can_exchange"].Bool() ?? (chances > 0 || state.Free || raw["luck"].Int() > 0))
+            foreach (var groupById in hand.Where(h => h.Exchangeable).GroupBy(h => h.Id))
             {
-                if (IsProtected(id, name)) continue;
+                // Match the lowest-rarity halo, including auto-growing one-copy plants.
+                var h = groupById.MinBy(h => (h.Level,h.Copies));
+                int id = h.Id;
+                if (IsProtected(h)) continue;
                 var c = meta.GetValueOrDefault(id);
-                bool remove = c != null && c.Name is not ("练笔" or "以画入道" or "触类旁通" or "妙笔生花" or "融汇宝珠");
-                var a = remove && c!.Deck == "sect" ? sect.Project(id,3) : sect;
-                var b = remove && c!.Deck == "side" ? side.Project(id,2) : side;
-                var law = Deck.Predict(a,b,meta,phase,first,true);
-                rows.Add(new(id,name,Sum(law.Where(k => activeTargetIds.Contains(k.Key)).Select(k => k.Value)),
+                if (history != null)
+                {
+                    var projected = state;
+                    int curiosity = projected.Spend(h);
+                    if (ExchangeRewards.Generated(h.Name,phase,curiosity))
+                    {
+                        int top = raw["deck_first"].Int();
+                        string? leading = meta.GetValueOrDefault(top)?.Name ?? catalog.Name(top);
+                        var rewards = ExchangeRewards.Generate(h,phase,sectId,curiosity,state.HadCatnip,
+                            leading,history.Added.Values,catalog).ToArray();
+                        rows.Add(new(id,h.Name,Sum(rewards.Where(r => Wanted(r.Id)).Select(r => r.Probability)),
+                            Sum(rewards.Where(r => r.Phase == phase).Select(r => r.Probability))));
+                        continue;
+                    }
+                }
+                if (order.Count == 0) continue;
+                int k = c?.Deck == "side" ? 1 : 0;
+                var d = k == 0 ? sect : side;
+                int cost = Math.Min(h.Cost(c),d.Remaining.GetValueOrDefault(id));
+                var law = order;
+                if (cost > 0)
+                {
+                    var a = k == 0 ? sect.Project(id,cost) : sect;
+                    var b = k == 1 ? side.Project(id,cost) : side;
+                    law = history?.Order.Predict([a,b],options,payment:(k,id,cost)) ?? Deck.Predict(a,b,meta,phase,first,true);
+                }
+                rows.Add(new(id,h.Name,Sum(law.Where(k => activeTargetIds.Contains(k.Key)).Select(k => k.Value)),
                     Sum(law.Where(k => meta[k.Key].Phase == phase).Select(k => k.Value))));
             }
         var advice = rows.OrderByDescending(r => r.Target).ThenByDescending(r => r.Current).ToArray();

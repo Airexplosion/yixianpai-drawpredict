@@ -10,8 +10,15 @@ namespace YxDrawPredict
     {
         public RectTransform Rt;
         public int BaseId;
+        public int RawId;
+        public bool Exchangeable;
         public int Copies;
         public int Rarity;
+    }
+
+    public sealed class Exchange
+    {
+        public int Out, Result;
     }
 
     public sealed class SeasonPoolCard
@@ -32,6 +39,11 @@ namespace YxDrawPredict
         public int Round;
         public int Phase;
         public int ReplaceChance;
+        public int CharacterId, DeckFirst, ChoiceType, ChoiceId;
+        public int PrefSect, PrefSide, PrefPhase, Luck, Curiosity, Exchanges;
+        public bool BestChoice, ShiftAsCloud, HeavenlyBestChoice, PerfectlyPlannedResonance;
+        public bool HadCatnip, CanExchange;
+        public List<Exchange> Events;
         public IntSet ReportedIds;
         public IntIntMap SectCounts;
         public IntIntMap SideCounts;
@@ -66,6 +78,13 @@ namespace YxDrawPredict
                 !SameCatalog(PoolCatalog, other.PoolCatalog) || BeginTs != other.BeginTs || Round != other.Round ||
                 SectId != other.SectId || CareerId != other.CareerId || Phase != other.Phase ||
                 ReplaceChance != other.ReplaceChance || HandCards.Count != other.HandCards.Count ||
+                CharacterId != other.CharacterId || DeckFirst != other.DeckFirst ||
+                ChoiceType != other.ChoiceType || ChoiceId != other.ChoiceId || Exchanges != other.Exchanges ||
+                PrefSect != other.PrefSect || PrefSide != other.PrefSide || PrefPhase != other.PrefPhase ||
+                Luck != other.Luck || Curiosity != other.Curiosity || HadCatnip != other.HadCatnip ||
+                BestChoice != other.BestChoice || HeavenlyBestChoice != other.HeavenlyBestChoice ||
+                ShiftAsCloud != other.ShiftAsCloud || PerfectlyPlannedResonance != other.PerfectlyPlannedResonance ||
+                CanExchange != other.CanExchange ||
                 ReportedIds.Count != other.ReportedIds.Count || !SameCounts(SectCounts, other.SectCounts) ||
                 !SameCounts(SideCounts, other.SideCounts) || !SameCounts(OwnedCounts, other.OwnedCounts))
                 return false;
@@ -73,7 +92,8 @@ namespace YxDrawPredict
                 if (!other.ReportedIds.Contains(ReportedIds.At(i))) return false;
             for (int i = 0; i < HandCards.Count; i++)
                 if (HandCards[i] == null || other.HandCards[i] == null ||
-                    HandCards[i].BaseId != other.HandCards[i].BaseId ||
+                    HandCards[i].RawId != other.HandCards[i].RawId ||
+                    HandCards[i].Exchangeable != other.HandCards[i].Exchangeable ||
                     HandCards[i].Copies != other.HandCards[i].Copies)
                     return false;
             return true;
@@ -93,6 +113,92 @@ namespace YxDrawPredict
         int _cachedSect = -1;
         int _cachedCareer = -1;
         List<SeasonPoolCard> _cachedCatalog;
+
+        CardPanel _panel;
+        long _begin;
+        int _round, _exchanges, _pending;
+        float _pendingSince;
+        bool _hadCatnip;
+        readonly List<Exchange> _events = new List<Exchange>();
+
+        void StartRound(GameStatus gs)
+        {
+            if (_begin == gs.beginTs && _round == gs.round) return;
+            if (_begin != gs.beginTs) _hadCatnip = false;
+            _begin = gs.beginTs;
+            _round = gs.round;
+            _exchanges = _pending = 0;
+            _events.Clear();
+        }
+
+        void Owned(int id)
+        {
+            if (BaseId(id) == 34) _hadCatnip = true;
+        }
+
+        void BeginExchange(int id)
+        {
+            var gs = BattleManager.Instance?.currentGameStatus;
+            if (gs != null) StartRound(gs);
+            Owned(id);
+            _pending++;
+            _pendingSince = Time.realtimeSinceStartup;
+        }
+
+        void Exchanged(int outgoing, int result)
+        {
+            if (_pending > 0) _pending--;
+            if (outgoing == 0 || result == 0) return;
+            Owned(outgoing);
+            Owned(result);
+            _exchanges++;
+            // Keep the round's receipts in order. The overlay may miss an intermediate file.
+            _events.Add(new Exchange { Out = outgoing, Result = result });
+        }
+
+        public void Detach()
+        {
+            if (_panel == null) return;
+            _panel.onBeginReplaceCard.RemoveListener(BeginExchange);
+            _panel.onReplaceCardSuccess.RemoveListener(Exchanged);
+            _panel.onDealCard.RemoveListener(Owned);
+            _panel = null;
+            _pending = 0;
+        }
+
+        public bool ExchangePending()
+        {
+            // Payment and refunds precede the receipt. Failed requests have no success callback.
+            if (_pending > 0 && Time.realtimeSinceStartup - _pendingSince < 3f) return true;
+            _pending = 0;
+            return false;
+        }
+
+        static int Value(Dictionary<int, int> map, int key)
+        {
+            int n;
+            return map != null && map.TryGetValue(key, out n) ? Math.Max(0, n) : 0;
+        }
+
+        static bool CanExchange(LiveSnapshot snap, PlayerSelfInfoItem self, ReplaceArea area)
+        {
+            if (area == null || area.replaceChance < 0) return false;
+            if (area.dreamCoralCountLabel != null && area.dreamCoralCountLabel.gameObject.activeInHierarchy)
+                return self?.privateData?.dreamData?.dreamCoral > 0;
+            if (area.replaceChance > 0 || snap.ShiftAsCloud || snap.Luck > 0) return true;
+            if (self?.battlePlayerData?.talents == null) return false;
+            if (self.HasTalent(270))
+            {
+                var costs = ConfigManager.GetTalentConfig(270)?.otherParams;
+                if (costs != null && costs.Count > 1 &&
+                    Value(self.battlePlayerData.permanentBuffTempDatas, (int)BuffType.TiPo) >= costs[1]) return true;
+            }
+            int life = self.battlePlayerData.life;
+            if (self.HasTalent(210) && life > 1) return true;
+            if (self.privateData == null || !self.HasXianMoStrategy(30019)) return false;
+            var strategy = XianMoModule.GetStrategyConfig(30019)?.otherParams;
+            return strategy != null && strategy.Count > 0 && life > strategy[0];
+        }
 
         static bool IsNoPoolRemove(string name)
         {
@@ -424,9 +530,10 @@ namespace YxDrawPredict
             catch (Exception) { counter = null; }
 
             int phase = 1, sectId = 0, careerId = 0;
+            BattlePlayerData mainPlayer = null;
             try
             {
-                var mainPlayer = gs.GetMainPlayerData();
+                mainPlayer = gs.GetMainPlayerData();
                 if (mainPlayer != null)
                 {
                     phase = (int)mainPlayer.level;
@@ -440,13 +547,20 @@ namespace YxDrawPredict
             if (phase < 1) phase = 1;
             if (phase > 5) phase = 5;
 
-            int chances = 0;
-            try
+            StartRound(gs);
+            if (_panel != cp)
             {
-                if (gs.playerPrivateData != null)
-                    chances = gs.playerPrivateData.replaceCardChance;
+                Detach();
+                _panel = cp;
+                cp.onBeginReplaceCard.AddListener(BeginExchange);
+                cp.onReplaceCardSuccess.AddListener(Exchanged);
+                cp.onDealCard.AddListener(Owned);
             }
-            catch (Exception) { }
+            var data = gs.playerPrivateData;
+            var buffs = mainPlayer.permanentBuffTempDatas;
+            var values = mainPlayer.talentTempDatas;
+            // A mid-round attach may miss earlier exchanges.
+            _exchanges = Math.Max(_exchanges, Value(buffs, (int)BuffType.HuanPaiJiShu));
 
             // Load current-season card catalog directly from the game's ConfigManager (cached per match/career).
             List<SeasonPoolCard> catalog = LoadSeasonCatalog(sectId, careerId, metaCache);
@@ -494,6 +608,7 @@ namespace YxDrawPredict
             var handCards = new List<HandCardRef>();
             var ownedCounts = new IntIntMap(32);
             var seenSlots = new IntSet();
+            bool versus = gs.IsVersusRelate();
             try
             {
                 var rawHand = cp.GetHandCards();
@@ -515,7 +630,12 @@ namespace YxDrawPredict
                             int rarity = CardRarity(item);
                             RecordOwned(item, ownedCounts, seenSlots, metaCache);
                             RectTransform rt = item.movableRT != null ? item.movableRT : item.transform as RectTransform;
-                            handCards.Add(new HandCardRef { Rt = rt, BaseId = bid, Copies = copies, Rarity = rarity });
+                            int rawId = item.cardInfo.id;
+                            handCards.Add(new HandCardRef {
+                                Rt = rt, BaseId = bid, RawId = rawId, Copies = copies, Rarity = rarity,
+                                Exchangeable = rawId != 19 &&
+                                    (!versus || (data?.versusData?.holeCards != null && data.IsHoleCard(rawId)))
+                            });
                         }
                         catch (Exception) { /* A pooled card was destroyed during layout. */ }
                     }
@@ -523,6 +643,7 @@ namespace YxDrawPredict
             }
             catch (Exception) { }
 
+            int deckFirst = 0;
             try
             {
                 var grids = cp.GetCardGrids();
@@ -531,7 +652,11 @@ namespace YxDrawPredict
                     for (int i = 0; i < grids.Count; i++)
                     {
                         var gr = grids[i];
-                        if (gr != null) RecordOwned(gr.GetCard(), ownedCounts, seenSlots, metaCache);
+                        if (gr == null) continue;
+                        var card = gr.GetCard();
+                        if (i == 0 && card?.cardInfo != null)
+                            deckFirst = InitialPool.CountKey(BaseId(card.cardInfo.id));
+                        RecordOwned(card, ownedCounts, seenSlots, metaCache);
                     }
                 }
             }
@@ -559,7 +684,11 @@ namespace YxDrawPredict
             }
             catch (Exception) { }
 
-            return new LiveSnapshot
+            var self = bp.readyLayer?.playerSelfInfoItem;
+            if (ownedCounts.Contains(34)) _hadCatnip = true;
+            var choice = data?.cardSelectionData;
+            int type = choice?.group != null ? (int)choice.group.type : -1;
+            var snap = new LiveSnapshot
             {
                 BeginTs = gs.beginTs,
                 SectInitial = sectInitial,
@@ -568,7 +697,24 @@ namespace YxDrawPredict
                 CareerId = careerId,
                 Round = gs.round,
                 Phase = phase,
-                ReplaceChance = chances,
+                ReplaceChance = data?.replaceCardChance ?? 0,
+                CharacterId = mainPlayer.characterId,
+                DeckFirst = deckFirst,
+                ChoiceType = type,
+                ChoiceId = type == 0 || type == 6 ? InitialPool.CountKey(BaseId(choice.selected)) : 0,
+                PrefSect = Value(buffs, (int)BuffType.HuanPaiYouXianMenPai),
+                PrefSide = Value(buffs, (int)BuffType.HuanPaiYouXianFuzhi),
+                PrefPhase = Value(buffs, (int)BuffType.HuanPaiYouXianJingJie),
+                Luck = data?.qiYun ?? 0,
+                Curiosity = Value(values, 129),
+                BestChoice = mainPlayer.talents?.Contains(141) == true && Value(values, 141) > 0,
+                ShiftAsCloud = mainPlayer.talents?.Contains(18) == true && Value(values, 18) > 0,
+                HeavenlyBestChoice = self?.privateData != null && self.HasXianMoStrategy(7108),
+                PerfectlyPlannedResonance = self?.privateData?.talentResonanceData?.selectionData != null &&
+                    self.HasTalentResonance(121),
+                HadCatnip = _hadCatnip,
+                Exchanges = _exchanges,
+                Events = _events,
                 ReportedIds = reported,
                 SectCounts = sectCounts,
                 SideCounts = sideCounts,
@@ -576,6 +722,8 @@ namespace YxDrawPredict
                 HandCards = handCards,
                 PoolCatalog = catalog
             };
+            snap.CanExchange = CanExchange(snap, self, cp.replaceArea);
+            return snap;
         }
     }
 }

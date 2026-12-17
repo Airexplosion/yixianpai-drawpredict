@@ -130,9 +130,11 @@ namespace YxDrawPredict
                     if (_bridge.SeasonReady()) TryExportSeasonCatalog();
                 }
 
+                if (_bridge.ExchangePending()) return;
                 LiveSnapshot snap = _bridge.ReadLive(_meta);
                 if (snap == null)
                 {
+                    _bridge.Detach();
                     if (_wasConnected)
                     {
                         _lastWritten = null;
@@ -152,7 +154,7 @@ namespace YxDrawPredict
                     _lastWritten = snap;
 
                 _lastHand = snap.HandCards;
-                _recommendedBaseId = snap.ReplaceChance > 0 ? ReadRecoId() : 0;
+                _recommendedBaseId = snap.CanExchange ? ReadRecoId() : 0;
                 // Pooled transforms can now represent another base ID. Recheck
                 // identity even if neither the hand IDs nor recommendation moved.
                 if (_haloEnabled && _recommendedBaseId > 0)
@@ -195,7 +197,8 @@ namespace YxDrawPredict
                 if (card == null || card.Rt == null) continue;
                 int r = card.Rarity >= 0 ? card.Rarity : 0;
                 int c = card.Copies > 0 ? card.Copies : 1;
-                if (card.BaseId == bestId && InitialPool.IsBetterHaloCandidate(r, c, bestRarity, bestCopies))
+                if (card.Exchangeable && card.BaseId == bestId &&
+                    InitialPool.IsBetterHaloCandidate(r, c, bestRarity, bestCopies))
                 {
                     bestRarity = r;
                     bestCopies = c;
@@ -299,6 +302,11 @@ namespace YxDrawPredict
             catch (Exception) { }
         }
 
+        static int Level(int id)
+        {
+            return InitialPool.VoucherPhase(id) > 0 ? 1 : CardFactory.GetCardRarity(id) + 1;
+        }
+
         bool ExportRawJson(LiveSnapshot snap)
         {
             var sb = new StringBuilder(4096);
@@ -309,6 +317,35 @@ namespace YxDrawPredict
             sb.Append("\"round\":").Append(snap.Round.ToString(CultureInfo.InvariantCulture)).Append(",");
             sb.Append("\"phase\":").Append(snap.Phase.ToString(CultureInfo.InvariantCulture)).Append(",");
             sb.Append("\"replace_chance\":").Append(snap.ReplaceChance.ToString(CultureInfo.InvariantCulture)).Append(",");
+            sb.Append("\"character_id\":").Append(snap.CharacterId.ToString(CultureInfo.InvariantCulture)).Append(",");
+            sb.Append("\"deck_first\":").Append(snap.DeckFirst.ToString(CultureInfo.InvariantCulture)).Append(",");
+            sb.Append("\"choice_type\":").Append(snap.ChoiceType.ToString(CultureInfo.InvariantCulture)).Append(",");
+            sb.Append("\"choice_id\":").Append(snap.ChoiceId.ToString(CultureInfo.InvariantCulture)).Append(",");
+            sb.Append("\"pref_sect\":").Append(snap.PrefSect.ToString(CultureInfo.InvariantCulture)).Append(",");
+            sb.Append("\"pref_side\":").Append(snap.PrefSide.ToString(CultureInfo.InvariantCulture)).Append(",");
+            sb.Append("\"pref_phase\":").Append(snap.PrefPhase.ToString(CultureInfo.InvariantCulture)).Append(",");
+            sb.Append("\"luck\":").Append(snap.Luck.ToString(CultureInfo.InvariantCulture)).Append(",");
+            sb.Append("\"curiosity\":").Append(snap.Curiosity.ToString(CultureInfo.InvariantCulture)).Append(",");
+            sb.Append("\"best_choice\":").Append(snap.BestChoice ? "true," : "false,");
+            sb.Append("\"shift_as_cloud\":").Append(snap.ShiftAsCloud ? "true," : "false,");
+            sb.Append("\"heavenly_best_choice\":").Append(snap.HeavenlyBestChoice ? "true," : "false,");
+            sb.Append("\"perfectly_planned_resonance\":").Append(snap.PerfectlyPlannedResonance ? "true," : "false,");
+            sb.Append("\"had_catnip\":").Append(snap.HadCatnip ? "true," : "false,");
+            sb.Append("\"can_exchange\":").Append(snap.CanExchange ? "true," : "false,");
+            sb.Append("\"exchanges\":").Append(snap.Exchanges.ToString(CultureInfo.InvariantCulture)).Append(",");
+            sb.Append("\"events\":[");
+            for (int i = 0; i < snap.Events.Count; i++)
+            {
+                if (i > 0) sb.Append(",");
+                Exchange e = snap.Events[i];
+                int outgoing = InitialPool.CountKey(GameBridge.BaseId(e.Out));
+                int result = InitialPool.CountKey(GameBridge.BaseId(e.Result));
+                sb.Append("{\"kind\":\"exchange\",\"out\":").Append(outgoing.ToString(CultureInfo.InvariantCulture));
+                sb.Append(",\"out_raw_id\":").Append(e.Out.ToString(CultureInfo.InvariantCulture));
+                sb.Append(",\"out_level\":").Append(Level(e.Out).ToString(CultureInfo.InvariantCulture));
+                sb.Append(",\"id\":").Append(result.ToString(CultureInfo.InvariantCulture)).Append("}");
+            }
+            sb.Append("],");
 
             sb.Append("\"hand_cards\":[");
             if (snap.HandCards != null)
@@ -324,6 +361,10 @@ namespace YxDrawPredict
                     CardInfo ci = _meta.GetOrNull(id);
                     sb.Append("{\"id\":").Append(id.ToString(CultureInfo.InvariantCulture));
                     AppendName(sb, id, ci != null ? ci.Name : id.ToString(CultureInfo.InvariantCulture));
+                    int rawId = snap.HandCards[i].RawId;
+                    sb.Append(",\"raw_id\":").Append(rawId.ToString(CultureInfo.InvariantCulture));
+                    sb.Append(",\"level\":").Append(Level(rawId).ToString(CultureInfo.InvariantCulture));
+                    if (!snap.HandCards[i].Exchangeable) sb.Append(",\"exchangeable\":false");
                     sb.Append(",\"copies\":").Append(copies.ToString(CultureInfo.InvariantCulture)).Append("}");
                 }
             }
@@ -388,6 +429,7 @@ namespace YxDrawPredict
         public override void OnDisable()
         {
             _enabled = false;
+            if (_bridge != null) _bridge.Detach();
             const string disabled = "{\"connected\":false,\"mod_disabled\":true}";
             if (_dataDir != null && !WriteTextSafe(_liveRawPath, disabled))
             {

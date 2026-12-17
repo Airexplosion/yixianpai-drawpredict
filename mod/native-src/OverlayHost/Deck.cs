@@ -11,6 +11,23 @@ internal sealed class Deck
     readonly OrderedDictionary<int, double[]> ghosts = new();
     bool initialized;
 
+    public void Reset(Dictionary<int,int> counts)
+    {
+        Front.Clear();
+        Remaining.Clear();
+        Size = 0;
+        foreach (var (id, n) in counts)
+            if (n > 0) Change(id, n);
+    }
+
+    public void Change(int id, int delta)
+    {
+        int n = Remaining.GetValueOrDefault(id) + delta;
+        if (n > 0) Remaining[id] = n;
+        else Remaining.Remove(id);
+        Size += delta;
+    }
+
     // Reassociating even a single addition can change a tie in the hand
     // ranking. Keep the ordinary 8/6-copy stacks and short mixed prefixes
     // in independent lanes in reference order. For long prefixes, fold
@@ -130,7 +147,7 @@ internal sealed class Deck
         foreach (var (k,v) in Remaining) copy.Remaining.Add(k,v);
         foreach (var (k,v) in ghosts) copy.ghosts.Add(k,v);
         int n = Math.Min(max, Remaining.GetValueOrDefault(id));
-        if (n > 0) copy.Remove(id, n, true);
+        if (n > 0) copy.Remove(id, n, initialized);
         return copy;
     }
 

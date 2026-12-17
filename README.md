@@ -39,7 +39,7 @@
   - `src/` — ILRuntime `net40` 轻量化传感器与贴边光圈（`DrawPredict.dll`）
   - `native-src/overlay.c` — 原生通道启动器（`YxDrawOverlay.dll`）
   - `native-src/webview.cpp` — 静态链接 Edge WebView2 的轻量封装（`YxWebView.dll`）
-  - `native-src/OverlayHost/` — .NET 9 NativeAOT 独立宿主（Ghost-Prefix 引擎、本地 HTTP API、`YXP1:` 分享码编解码、Win32 吸附窗口）
+  - `native-src/OverlayHost/` — .NET 9 NativeAOT 独立宿主（按换牌记录联合推演两堆牌序，旧版快照沿用 Ghost-Prefix；本地 HTTP API、`YXP1:` 分享码编解码、Win32 吸附窗口）
   - `tests/` & `native-src/OverlayHost.Tests/` — C# 单元测试与跨语言数值一致性测试
 - `engine/` — Python 牌池状态机、Ghost-Prefix 顺序统计量引擎与换牌决策优化器
 - `research/` — 蒙特卡洛仿真验证脚本与排位录像回测脚本

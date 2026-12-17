@@ -5,6 +5,16 @@ namespace YxDrawPredict.Tests
 {
     public sealed class DrawPredictEngineTests
     {
+        [Fact]
+        public void VoucherPhaseUsesPrintedIdOnlyForVouchers()
+        {
+            Assert.Equal(1, InitialPool.VoucherPhase(99000001));
+            Assert.Equal(2, InitialPool.VoucherPhase(99010002));
+            Assert.Equal(6, InitialPool.VoucherPhase(99050003));
+            Assert.Equal(0, InitialPool.VoucherPhase(99010200));
+            Assert.Equal(0, InitialPool.VoucherPhase(9010001));
+        }
+
         static CardMetaMap MakeMeta()
         {
             var meta = new CardMetaMap();
