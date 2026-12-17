@@ -16,6 +16,8 @@ namespace YxDrawPredict
     public sealed class DrawPredictMod : YxMod
     {
         string _dataDir, _liveRawPath, _liveRecoPath, _seasonCatalogPath;
+        string _overlayOptions;
+        Dictionary<int, string> _englishNames;
         bool _enabled;
         static readonly Encoding Utf8NoBom = new UTF8Encoding(false);
 
@@ -47,8 +49,11 @@ namespace YxDrawPredict
 
             _dataDir = null;
             _enabled = true;
+            bool english = InternalSettingsManager.settings?.language == LanguageType.English;
+            _overlayOptions = english ? "{\"english\":true}" : "{}";
+            _englishNames = english ? new Dictionary<int, string>() : null;
             if (ctx.Native != null && ctx.Native.IsAvailable("overlay"))
-                ctx.Native.Call("overlay", "overlay_open", "{}", OnNativeResult);
+                ctx.Native.Call("overlay", "overlay_open", _overlayOptions, OnNativeResult);
             else ctx.Log.Warn("加载器未提供 overlay 原生通道，无法自动启动悬浮窗。");
             ctx.Log.Info("换牌概率推演 v0.6.1 已加载（F8 开关光圈 · F9 呼出/收起牌序玉简，支持目标牌期望张数）。");
         }
@@ -99,7 +104,7 @@ namespace YxDrawPredict
         void OnToggleOverlayKey()
         {
             if (Context != null && Context.Native != null && Context.Native.IsAvailable("overlay"))
-                Context.Native.Call("overlay", "overlay_toggle", "{}", OnToggleOverlayResult);
+                Context.Native.Call("overlay", "overlay_toggle", _overlayOptions, OnToggleOverlayResult);
         }
 
         public override void OnUpdate()
@@ -249,6 +254,22 @@ namespace YxDrawPredict
             catch (Exception) { return false; }
         }
 
+        // Keep the Chinese name as the key for targets, routes and share codes.
+        void AppendName(StringBuilder sb, int id, string name)
+        {
+            sb.Append(",\"name\":\"").Append(EscapeJson(name)).Append("\"");
+            if (_englishNames == null) return;
+            string translation;
+            if (!_englishNames.TryGetValue(id, out translation))
+            {
+                translation = TranslateUtil.GetCardNameTranslate(id);
+                if (string.IsNullOrEmpty(translation) ||
+                    translation == "CardName_" + id.ToString(CultureInfo.InvariantCulture)) return;
+                _englishNames[id] = translation;
+            }
+            sb.Append(",\"name_en\":\"").Append(EscapeJson(translation)).Append("\"");
+        }
+
         void TryExportSeasonCatalog()
         {
             try
@@ -263,7 +284,7 @@ namespace YxDrawPredict
                     if (i > 0) sb.Append(",");
                     SeasonPoolCard c = all[i];
                     sb.Append("{\"id\":").Append(c.BaseId.ToString(CultureInfo.InvariantCulture));
-                    sb.Append(",\"name\":\"").Append(EscapeJson(c.Name)).Append("\"");
+                    AppendName(sb, c.BaseId, c.Name);
                     sb.Append(",\"phase\":").Append(c.Phase.ToString(CultureInfo.InvariantCulture));
                     sb.Append(",\"deck\":\"").Append(c.IsSideJob ? "side" : "sect").Append("\"");
                     sb.Append(",\"group\":").Append(c.GroupId.ToString(CultureInfo.InvariantCulture));
@@ -302,7 +323,7 @@ namespace YxDrawPredict
                     int copies = snap.HandCards[i].Copies > 0 ? snap.HandCards[i].Copies : 1;
                     CardInfo ci = _meta.GetOrNull(id);
                     sb.Append("{\"id\":").Append(id.ToString(CultureInfo.InvariantCulture));
-                    sb.Append(",\"name\":\"").Append(EscapeJson(ci != null ? ci.Name : id.ToString(CultureInfo.InvariantCulture))).Append("\"");
+                    AppendName(sb, id, ci != null ? ci.Name : id.ToString(CultureInfo.InvariantCulture));
                     sb.Append(",\"copies\":").Append(copies.ToString(CultureInfo.InvariantCulture)).Append("}");
                 }
             }
@@ -340,7 +361,7 @@ namespace YxDrawPredict
                 if (!firstExtra) sb.Append(",");
                 firstExtra = false;
                 sb.Append("{\"id\":").Append(id.ToString(CultureInfo.InvariantCulture));
-                sb.Append(",\"name\":\"").Append(EscapeJson(ci.Name)).Append("\"");
+                AppendName(sb, id, ci.Name);
                 sb.Append(",\"phase\":").Append(ci.Phase.ToString(CultureInfo.InvariantCulture));
                 sb.Append(",\"deck\":\"").Append(ci.IsSideJob ? "side" : "sect").Append("\"}");
             }
@@ -353,7 +374,7 @@ namespace YxDrawPredict
                     if (i > 0) sb.Append(",");
                     SeasonPoolCard sc = snap.PoolCatalog[i];
                     sb.Append("{\"id\":").Append(sc.BaseId.ToString(CultureInfo.InvariantCulture));
-                    sb.Append(",\"name\":\"").Append(EscapeJson(sc.Name)).Append("\"");
+                    AppendName(sb, sc.BaseId, sc.Name);
                     sb.Append(",\"phase\":").Append(sc.Phase.ToString(CultureInfo.InvariantCulture));
                     sb.Append(",\"deck\":\"").Append(sc.IsSideJob ? "side" : "sect").Append("\"");
                     sb.Append(",\"initial_copies\":").Append(sc.InitialCopies.ToString(CultureInfo.InvariantCulture));

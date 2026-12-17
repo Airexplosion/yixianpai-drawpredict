@@ -40,6 +40,7 @@ internal sealed class LiveSessionEngine(Catalog catalog)
         JsonArray Rows(string key) => raw[key] == null ? [] : raw[key]!.AsArray();
         Dictionary<int,Card> meta = [];
         JsonArray pool = [];
+        Dictionary<int,string> english = [];
         foreach (string field in new[] { "pool_catalog", "extra_meta" })
             foreach (var c in Rows(field).OfType<JsonObject>())
             {
@@ -51,8 +52,14 @@ internal sealed class LiveSessionEngine(Catalog catalog)
                 if (copies is < 0 or > 512) continue;
                 if ((field == "extra_meta" && pool.Count != 0) || (deck == "side" && p < floor)) copies = 0;
                 meta[id] = new(id, name, p, deck, copies);
-                if (field == "pool_catalog") pool.Add((JsonNode)new JsonObject { ["id"]=id, ["name"]=name, ["phase"]=p,
-                    ["deck"]=deck, ["initial_copies"]=copies });
+                if (catalog.English && c["name_en"].Text() is string en) english[id] = en;
+                if (field == "pool_catalog")
+                {
+                    var row = new JsonObject { ["id"]=id, ["name"]=name, ["phase"]=p,
+                        ["deck"]=deck, ["initial_copies"]=copies };
+                    if (english.TryGetValue(id,out var label)) row["name_en"] = label;
+                    pool.Add(row);
+                }
             }
 
         List<(int Id, string Name, int Copies)> hand = [];
@@ -61,6 +68,7 @@ internal sealed class LiveSessionEngine(Catalog catalog)
             {
                 string name = h["name"].Text() is { Length: > 0 } nm ? nm : meta.GetValueOrDefault(id)?.Name ?? id.ToString();
                 int copies = h.ContainsKey("copies") && h["copies"].Number() is int cp && cp is >= 1 and <= 16 ? cp : 1;
+                if (catalog.English && h["name_en"].Text() is string en) english[id] = en;
                 hand.Add((id, name, copies));
             }
 
@@ -185,10 +193,12 @@ internal sealed class LiveSessionEngine(Catalog catalog)
                 var c = meta[id];
                 var d = c.Deck == "side" ? side : sect;
                 double op = order.GetValueOrDefault(id), up = uniform.GetValueOrDefault(id);
-                return new JsonObject { ["id"]=id, ["name"]=c.Name, ["phase"]=c.Phase, ["deck"]=c.Deck,
+                var row = new JsonObject { ["id"]=id, ["name"]=c.Name, ["phase"]=c.Phase, ["deck"]=c.Deck,
                     ["count_source"]=reported.Contains(id) ? "live" : "initial", ["remaining"]=d.Remaining.GetValueOrDefault(id),
                     ["owned"]=ownedById.GetValueOrDefault(id), ["front_removed"]=d.Front.GetValueOrDefault(id),
                     ["order_prob"]=op, ["uniform_prob"]=up, ["delta"]=op-up };
+                if (english.TryGetValue(id,out var en)) row["name_en"] = en;
+                return row;
             }));
 
         // Track minimum copy-tier per BaseId in hand (e.g., if hand has both Lv2 and Lv1, exchanging Lv1 drops owned by 1).
@@ -249,7 +259,11 @@ internal sealed class LiveSessionEngine(Catalog catalog)
             ["side_select_prob"]=side.Size > 0 ? 1-sp : 0,
             ["owned_counts"]=ownedJson,
             ["hand_cards"]=ArrayOf(hand.Select(h =>
-                new JsonObject { ["id"]=h.Id, ["name"]=h.Name, ["copies"]=h.Copies })),
+            {
+                var row = new JsonObject { ["id"]=h.Id, ["name"]=h.Name, ["copies"]=h.Copies };
+                if (english.TryGetValue(h.Id,out var en)) row["name_en"] = en;
+                return row;
+            })),
             ["targets"]=ArrayOf(activeTargetIds.Order().Select(i => (JsonNode?)i)),
             ["hand_advice"]=ArrayOf(advice.Select(r => new JsonObject { ["out_id"]=r.Id, ["out_card"]=r.Name,
                 ["target_probability"]=r.Target, ["current_phase_probability"]=r.Current, ["delta_vs_worst"]=r.Target-advice[^1].Target })),

@@ -2,6 +2,7 @@
 #include <windows.h>
 #include <shlobj.h>
 #include <strsafe.h>
+#include <string.h>
 #include <wchar.h>
 
 #define EXPORT __declspec(dllexport)
@@ -145,15 +146,15 @@ static void release_child(void) {
 }
 
 EXPORT char *overlay_open(const char *json) {
-    (void)json;
+    BOOL english = json && strcmp(json, "{\"english\":true}") == 0;
     if (child && WaitForSingleObject(child, 0) == WAIT_OBJECT_0) release_child();
     if (!ready) return reply("{\"ok\":false,\"error\":\"overlay not initialized\"}");
     if (child) return success(TRUE);
     WCHAR event_name[96], toggle_name[96];
     DWORD parent = GetCurrentProcessId();
     if (FAILED(StringCchPrintfW(host,CAP,L"%ls\\native\\YxDrawOverlayHost.exe",g_mod_dir)) ||
-        FAILED(StringCchPrintfW(cmd,CAP,L"\"%ls\" --mod-dir \"%ls\" --data-dir \"%ls\" --parent-pid %lu",
-                                host,g_mod_dir,g_data_dir,parent)))
+        FAILED(StringCchPrintfW(cmd,CAP,L"\"%ls\" --mod-dir \"%ls\" --data-dir \"%ls\" --parent-pid %lu%ls",
+                                host,g_mod_dir,g_data_dir,parent,english ? L" --english" : L"")))
         return reply("{\"ok\":false,\"error\":\"command too long\"}");
     STARTUPINFOW si = {0};
     PROCESS_INFORMATION pi = {0};

@@ -28,7 +28,8 @@ internal static class Program
             using var stop = new EventWaitHandle(false,EventResetMode.ManualReset,$@"Local\YxDrawPredictStop-{pid}-{Environment.ProcessId}");
             using var toggle = new EventWaitHandle(false,EventResetMode.AutoReset,$@"Local\YxDrawPredictToggle-{pid}-{Environment.ProcessId}");
             if (stop.WaitOne(0) || parent?.HasExited == true) return 0;
-            using var server = new HttpServer(new Api(files,new Catalog(mod,files)),port,mod);
+            bool english = args.Contains("--english");
+            using var server = new HttpServer(new Api(files,new Catalog(mod,files,english)),port,mod);
             string url = server.Start();
             // A previous disable marker can still be present until the loader
             // delivers overlay_open's callback on the next game update.
@@ -57,7 +58,7 @@ internal static class Program
                 while (!stop.WaitOne(100) && !Stopped()) { }
                 return 0;
             }
-            return OverlayWindow.Run(pid,url+"overlay",dir,Stopped,toggle);
+            return OverlayWindow.Run(pid,url+"overlay",dir,Stopped,toggle,english);
         }
         catch (Exception e)
         {

@@ -13,20 +13,22 @@ internal sealed class Catalog
     };
     readonly JsonObject fallback;
     readonly Files files;
+    public bool English { get; }
     public string Key(string name)
     {
         name = name.Replace('·', '•');
         return aliases[name].Text() ?? name;
     }
 
-    public Catalog(string mod, Files files)
+    public Catalog(string mod, Files files, bool english = false)
     {
         this.files = files;
+        English = english;
         var data = Files.Decode(File.ReadAllBytes(Path.Combine(mod, "data", "card_pool.json")))!;
         fallback = Build(data, null);
     }
 
-    JsonObject Build(JsonNode? data, Dictionary<string,List<JsonObject>>? season)
+    JsonObject Build(JsonNode? data, Dictionary<string,List<JsonObject>>? season, JsonObject? names = null)
     {
         JsonArray Groups(string section, string[] ids, string[] labels)
         {
@@ -59,6 +61,11 @@ internal sealed class Catalog
             ["aliases"]=aliases.DeepClone()
         };
         if (season != null) result["season_live"] = true;
+        if (English)
+        {
+            result["language"] = "en";
+            result["english_names"] = names ?? new JsonObject();
+        }
         return result;
     }
 
@@ -68,6 +75,7 @@ internal sealed class Catalog
         {
             if (files.Load("season_catalog.json") is not JsonArray { Count: >= 40 } rows) return fallback;
             var groups = Sects.Concat(Jobs).ToDictionary(k => k, _ => new List<JsonObject>());
+            JsonObject names = new();
             foreach (var item in rows.OfType<JsonObject>())
             {
                 if (item["phase"].Number() is not int p || p is < 1 or > 5 ||
@@ -82,8 +90,12 @@ internal sealed class Catalog
                 groups[key].Add(new JsonObject { ["id"]=id, ["name"]=name, ["phase"]=p,
                     ["initial_copies"]=item["initial_copies"].Int(p==5 ? 6 : 8), ["in_initial_deck"]=true,
                     ["category"]=key, ["kind"]=deck=="sect" ? "sect" : "side-jobs" });
+                if (English && item["name_en"].Text() is { Length: > 0 } en) names[Key(name)] = en;
             }
-            return groups.Values.All(g => g.Count > 0) ? Build(null, groups) : fallback;
+            if (groups.Values.Any(g => g.Count == 0)) return fallback;
+            // A previous Chinese session may still be on disk until the first season export.
+            if (English && names.Count == 0) return fallback;
+            return Build(null, groups, names);
         }
         catch (Exception e) when (e is JsonException or IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException)
         { return fallback; }
