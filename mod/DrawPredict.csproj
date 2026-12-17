@@ -28,6 +28,7 @@
     <Reference Include="Yx.ModSdk"><HintPath>$(SdkDir)\Yx.ModSdk.dll</HintPath><Private>false</Private></Reference>
   </ItemGroup>
   <ItemGroup>
+    <Reference Include="netstandard"><HintPath>$(YxRefs)\netstandard.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="DarkSun.HotUpdate"><HintPath>$(YxRefs)\DarkSun.HotUpdate.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="DarkSun.UI"><HintPath>$(YxRefs)\DarkSun.UI.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="DarkSun.Utility"><HintPath>$(YxRefs)\DarkSun.Utility.dll</HintPath><Private>false</Private></Reference>

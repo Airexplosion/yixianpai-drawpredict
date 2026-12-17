@@ -84,7 +84,7 @@ internal sealed class Api(Files files, Catalog catalog)
                         targetBytes = files.Read("live_targets.json");
                     }
                     var targets = raw["connected"].Bool() == true ? Files.Decode(targetBytes)?.AsArray() ?? [] : [];
-                    live.Process(raw, targets);
+                    live.Process(raw, targets, rawChanged);
                     lastRaw = rawBytes;
                     lastTargets = targetBytes;
                 }

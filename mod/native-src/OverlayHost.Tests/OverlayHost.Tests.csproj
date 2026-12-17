@@ -4,9 +4,19 @@
     <IsTestProject>true</IsTestProject>
     <IsPackable>false</IsPackable>
     <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>annotations</Nullable>
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="..\OverlayHost\EdgeDrawer.cs" Link="EdgeDrawer.cs" />
+    <Compile Include="..\OverlayHost\Deck.cs" Link="Deck.cs" />
+    <Compile Include="..\OverlayHost\DrawOrder.cs" Link="DrawOrder.cs" />
+    <Compile Include="..\OverlayHost\ExchangeRewards.cs" Link="ExchangeRewards.cs" />
+    <Compile Include="..\OverlayHost\ExchangeHistory.cs" Link="ExchangeHistory.cs" />
+    <Compile Include="..\OverlayHost\LiveSessionEngine.cs" Link="LiveSessionEngine.cs" />
+    <Compile Include="..\OverlayHost\Catalog.cs" Link="Catalog.cs" />
+    <Compile Include="..\OverlayHost\Json.cs" Link="Json.cs" />
+    <Compile Include="..\OverlayHost\ShareCodec.cs" Link="ShareCodec.cs" />
+    <None Include="..\..\..\data\card_pool.json;..\..\..\data\card_id_map.json" Link="data\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.11.1" />
     <PackageReference Include="xunit" Version="2.9.2" />
     <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" PrivateAssets="all" />

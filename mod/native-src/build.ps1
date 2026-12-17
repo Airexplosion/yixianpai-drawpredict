@@ -38,6 +38,7 @@ try {
     Copy-Item -LiteralPath "$tmp\YxDrawOverlay.dll","$tmp\YxWebView.dll","$tmp\publish\YxDrawOverlayHost.exe" -Destination "$mod\native" -Force
     Copy-Item -LiteralPath "$root\web\overlay.html" -Destination "$mod\assets\overlay.html" -Force
     Copy-Item -LiteralPath "$root\data\card_pool.json" -Destination "$mod\data\card_pool.json" -Force
+    Copy-Item -LiteralPath "$root\data\card_id_map.json" -Destination "$mod\data\card_id_map.json" -Force
     Get-ChildItem -LiteralPath "$mod\native" | Select-Object Name,Length
     if ($PatchExe -or $YxSdkDir -or $YxRefs) {
         $options = @()
@@ -50,7 +51,7 @@ try {
             if ($LASTEXITCODE) { throw 'Plugin check failed.' }
             # pack recursively includes native, data and assets. Never ship a local profile.
             $allow = @('plugins\DrawPredict.dll','native\YxDrawOverlay.dll','native\YxWebView.dll',
-                       'native\YxDrawOverlayHost.exe','assets\overlay.html','data\card_pool.json')
+                       'native\YxDrawOverlayHost.exe','assets\overlay.html','data\card_pool.json','data\card_id_map.json')
             foreach ($tree in 'plugins','native','data','assets') {
                 foreach ($file in Get-ChildItem -LiteralPath "$mod\$tree" -Recurse -File -Force) {
                     if ($tree -eq 'plugins' -and $file.Extension -ne '.dll') { continue }

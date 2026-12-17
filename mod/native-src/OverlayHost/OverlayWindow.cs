@@ -96,7 +96,7 @@ internal static unsafe class OverlayWindow
     static nint mainHwnd, view, game, tabHwnd, lastFg;
     static int parent, bestArea;
     static double tabScale = 1.0;
-    static bool left, shown, tabShown, pinned, inputLocked, userHidden;
+    static bool left, shown, tabShown, pinned, inputLocked, userHidden, english;
     static bool? notifiedDrawer;
     static uint timerInterval;
     static long inactive, lastTopmostMs;
@@ -351,7 +351,7 @@ internal static unsafe class OverlayWindow
                         : new Rect { L = 3, T = 4, R = 4, B = r.B - 4 };
                     if (accent.R > accent.L && accent.B > accent.T) FillRect(hdc, ref accent, jade);
 
-                    // Vertical gold label "玉" / "简" + subtle arrow
+                    // Vertical gold label + subtle arrow
                     int fontPx = Math.Max(12, (int)Math.Round(13 * tabScale));
                     nint font = CreateFontW(-fontPx, 0, 0, 0, 700, 0, 0, 0, 1, 0, 0, 5, 0, "Microsoft YaHei UI");
                     nint oldFont = font != 0 ? SelectObject(hdc, font) : 0;
@@ -363,8 +363,8 @@ internal static unsafe class OverlayWindow
                     Rect rYu = new() { L = x1, T = r.Height / 2 - seg, R = x2, B = r.Height / 2 + 2 };
                     Rect rJian = new() { L = x1, T = r.Height / 2 - 2, R = x2, B = r.Height / 2 + seg };
                     DrawTextW(hdc, left ? "›" : "‹", -1, ref rArrow, 0x25); // DT_CENTER|DT_VCENTER|DT_SINGLELINE
-                    DrawTextW(hdc, "玉", -1, ref rYu, 0x25);
-                    DrawTextW(hdc, "简", -1, ref rJian, 0x25);
+                    DrawTextW(hdc, english ? "F" : "玉", -1, ref rYu, 0x25);
+                    DrawTextW(hdc, english ? "9" : "简", -1, ref rJian, 0x25);
                     if (oldFont != 0) SelectObject(hdc, oldFont);
                     if (font != 0) DeleteObject(font);
 
@@ -428,9 +428,10 @@ internal static unsafe class OverlayWindow
         return DefWindowProcW(hwnd, id, w, l);
     }
 
-    public static int Run(int pid, string url, string dir, Func<bool> stopped, EventWaitHandle? toggleEvent)
+    public static int Run(int pid, string url, string dir, Func<bool> stopped, EventWaitHandle? toggleEvent, bool useEnglish)
     {
         parent = pid;
+        english = useEnglish;
         SetProcessDpiAwarenessContext(-4);
         var profile = Directory.CreateDirectory(Path.Combine(dir, "webview2-userdata"));
         NativeLibrary.Load(Path.Combine(AppContext.BaseDirectory, Shim));
@@ -456,7 +457,7 @@ internal static unsafe class OverlayWindow
                 return 1;
             }
 
-            nint hwnd = CreateWindowExW(0x88, name, "弈仙牌 · 牌序玉简", 0x82000000, 0, 0, 376, 820, 0, 0, inst, 0);
+            nint hwnd = CreateWindowExW(0x88, name, english ? "Yi Xian · Draw Predictor" : "弈仙牌 · 牌序玉简", 0x82000000, 0, 0, 376, 820, 0, 0, inst, 0);
             if (hwnd == 0)
             {
                 UnregisterClassW(tabName, inst);
@@ -487,7 +488,8 @@ internal static unsafe class OverlayWindow
                 if (result == -4 || stopped()) return 0;
                 if (result < 0)
                 {
-                    MessageBoxW(0, "无法启动牌序玉简。请从微软官网下载并安装 Microsoft Edge WebView2 Runtime（常青版 x64），然后重启游戏。", "换牌概率推演", 0x30);
+                    MessageBoxW(0, english ? "Install the Microsoft Edge WebView2 Runtime (Evergreen x64) from Microsoft and restart the game." :
+                        "无法启动牌序玉简。请从微软官网下载并安装 Microsoft Edge WebView2 Runtime（常青版 x64），然后重启游戏。", english ? "Draw Predictor" : "换牌概率推演", 0x30);
                     return 1;
                 }
                 Follow(hwnd);

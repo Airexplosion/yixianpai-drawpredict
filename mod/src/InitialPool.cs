@@ -103,6 +103,14 @@ namespace YxDrawPredict
             }
         }
 
+        // The three exchange vouchers encode their printed phase in the rarity digits.
+        public static int VoucherPhase(int id)
+        {
+            int kind = id % 10000;
+            if (id < 99000001 || id > 99050003 || kind < 1 || kind > 3) return 0;
+            return id / 10000 % 100 + 1;
+        }
+
         public static bool IsGrowthBaseId(int baseId)
         {
             return (baseId >= 9000001 && baseId <= 9000013)

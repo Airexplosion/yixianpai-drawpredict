@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="icon" href="data:,">
-<title>弈 · 牌序玉简</title>
+<title data-en="Draw Predictor">弈 · 牌序玉简</title>
 <style>
 :root {
   color-scheme: dark;
@@ -204,6 +204,26 @@ main{overflow-y:auto;scrollbar-width:none}
   main:has(#shareDrawer:not([hidden]),#autoDrawer:not([hidden])) :is(#reco,.line,footer){display:none}
   #shareDrawer,#autoDrawer{max-height:46dvh}
 }
+html[lang=en]{--book:Georgia,serif;--brush:Georgia,serif;font-family:"Segoe UI",sans-serif}
+html[lang=en] h1{font-size:17px;letter-spacing:0}
+html[lang=en] .stamp{display:none}
+html[lang=en] #pin,html[lang=en] #dock{font-size:11px;padding:0 4px}
+html[lang=en] .status{padding:3px 0}
+html[lang=en] #group{order:1;width:100%;font-size:11px;color:#d8cbb6}
+html[lang=en] #reco strong{font-size:16px;overflow-wrap:anywhere}
+html[lang=en] .stage-row .realm{width:77px;text-align:left;font:12px "Segoe UI",sans-serif}
+html[lang=en] #routeHint{padding-right:6px}
+html[lang=en] .realm{width:22px;font-size:11px;text-align:center}
+.card-info{display:flex;flex-wrap:wrap;align-items:center;gap:3px;min-width:0;flex:1;padding:5px 0}
+.card-info .name{width:100%;white-space:normal;overflow-wrap:anywhere;font-size:14px;letter-spacing:0}
+html[lang=en] .tag{font-size:10px;padding:1px 3px}
+html[lang=en] .count{width:24px}
+@media(max-width:360px){
+  html[lang=en] #dock svg{display:none}
+  html[lang=en] h1{font-size:15px}
+  html[lang=en] header{gap:4px}
+  html[lang=en] .toolbar{font-size:11px}
+}
 </style>
 </head>
 <body>
@@ -237,75 +257,75 @@ main{overflow-y:auto;scrollbar-width:none}
   <path fill="url(#shade)" d="M0 0h340v94H0z"/>
  </svg>
  <header>
-  <h1 class="pywebview-drag-region"><span class="stamp">弈</span>·牌序玉简</h1>
+  <h1 class="pywebview-drag-region"><span class="stamp">弈</span><span data-en="Draw Predictor">·牌序玉简</span></h1>
   <span id="connection">图鉴</span>
-  <button id="pin" hidden aria-pressed="false" title="全屏贴边收起 / 点击固定展开"><span>滑边</span></button>
-  <button id="dock" title="切换停靠方向"><svg width="14" height="14" viewBox="0 0 16 16"><path d="M1.5 2.5h13v11h-13zM10 3v10" fill="none" stroke="currentColor"/><path d="M11 4h2v8h-2z" fill="currentColor"/></svg><span>靠右</span></button>
-  <button id="close" aria-label="关闭悬浮窗">×</button>
+  <button id="pin" hidden aria-pressed="false" title="全屏贴边收起 / 点击固定展开" data-en-title="Pin the panel to keep it open"><span>滑边</span></button>
+  <button id="dock" title="切换停靠方向" data-en-title="Move to the other side"><svg width="14" height="14" viewBox="0 0 16 16"><path d="M1.5 2.5h13v11h-13zM10 3v10" fill="none" stroke="currentColor"/><path d="M11 4h2v8h-2z" fill="currentColor"/></svg><span>靠右</span></button>
+  <button id="close" aria-label="关闭悬浮窗" data-en-label="Close overlay">×</button>
  </header>
- <div id="offline"><select id="sect" aria-label="门派"></select><select id="job" aria-label="副职"></select></div>
+ <div id="offline"><select id="sect" aria-label="门派" data-en-label="Sect"></select><select id="job" aria-label="副职" data-en-label="Side job"></select></div>
  <div class="status" hidden><span id="round"></span><span id="group"></span><span id="chance"></span></div>
  <div class="divider"><svg width="37" height="9"><path d="M0 4.5h10l4-3 4.5 3-4.5 3-4-3m8.5 0 4.5-3 4 3-4 3-4.5-3M27 4.5h10" stroke="currentColor" fill="none"/></svg></div>
  <div class="toolbar">
   <button id="autoToggle" aria-controls="autoDrawer" aria-expanded="false" title="按境界自动切换目标预设"><span>境变自动</span></button>
-  <button id="new">+存预设</button>
-  <button id="shareToggle" aria-controls="shareDrawer" aria-expanded="false">导入/导出</button>
-  <button id="clear">清空★</button>
+  <button id="new" data-en="+ Preset">+存预设</button>
+  <button id="shareToggle" aria-controls="shareDrawer" aria-expanded="false" data-en="Share">导入/导出</button>
+  <button id="clear" data-en="Clear ★">清空★</button>
  </div>
- <section id="shareDrawer" hidden aria-label="分享码">
-  <div class="share-head"><h2>分享码</h2><span>导出后自动复制</span></div>
+ <section id="shareDrawer" hidden aria-label="分享码" data-en-label="Share codes">
+  <div class="share-head"><h2 data-en="Share codes">分享码</h2><span data-en="Copies on export">导出后自动复制</span></div>
   <div class="exports">
-   <button id="copyAll">复制全部导出码</button>
-   <button id="copyRoute">复制当前路线</button>
-   <button id="copyStars">复制当前★</button>
+   <button id="copyAll" data-en="Copy all">复制全部导出码</button>
+   <button id="copyRoute" data-en="Copy route">复制当前路线</button>
+   <button id="copyStars" data-en="Copy targets">复制当前★</button>
   </div>
-  <textarea id="preview" rows="3" spellcheck="false" readonly aria-label="导出码预览" placeholder="导出码预览 · YXP1:…"></textarea>
+  <textarea id="preview" rows="3" spellcheck="false" readonly aria-label="导出码预览" placeholder="导出码预览 · YXP1:…" data-en-label="Exported code" data-en-placeholder="Exported code · YXP1:…"></textarea>
   <form id="importForm">
-   <textarea id="importCode" rows="2" aria-label="粘贴导入码" spellcheck="false" placeholder="在这里粘贴 YXP1:…"></textarea>
+   <textarea id="importCode" rows="2" aria-label="粘贴导入码" spellcheck="false" placeholder="在这里粘贴 YXP1:…" data-en-label="Paste a share code" data-en-placeholder="Paste a YXP1 code here…"></textarea>
    <div class="share-head">
-    <label><input id="overwrite" type="checkbox" checked>覆盖同名预设和路线</label>
-    <button id="importBtn">解析并导入</button>
+    <label><input id="overwrite" type="checkbox" checked><span data-en="Replace matching presets and routes">覆盖同名预设和路线</span></label>
+    <button id="importBtn" data-en="Import">解析并导入</button>
    </div>
   </form>
  </section>
  <section id="autoDrawer" hidden>
   <div class="route-head">
-   <select id="routeSelect" aria-label="选择修炼路线"></select>
-   <button id="routeNew" type="button">+路线</button>
-   <button id="routeDel" class="del" type="button" title="删除当前路线">删</button>
+   <select id="routeSelect" aria-label="选择修炼路线" data-en-label="Select route"></select>
+   <button id="routeNew" type="button" data-en="+ Route">+路线</button>
+   <button id="routeDel" class="del" type="button" title="删除当前路线" data-en="Delete" data-en-title="Delete this route">删</button>
    <button id="routeEnable" type="button">已关闭</button>
   </div>
   <form id="routeForm" hidden>
-   <input id="routeName" placeholder="路线名（如：云剑登仙）" maxlength="24" required aria-label="路线名">
-   <button>创建</button><button type="button" id="routeCancel">取消</button>
+   <input id="routeName" placeholder="路线名（如：云剑登仙）" maxlength="24" required aria-label="路线名" data-en-label="Route name" data-en-placeholder="Route name">
+   <button data-en="Create">创建</button><button type="button" id="routeCancel" data-en="Cancel">取消</button>
   </form>
   <div id="stageRows"></div>
   <div class="route-foot">
    <span id="routeHint">突破到新境界时自动切预设</span>
-   <button id="routeApplyNow" type="button">立即套用本境</button>
+   <button id="routeApplyNow" type="button" data-en="Apply now">立即套用本境</button>
   </div>
  </section>
  <div class="line">
-  <button id="prev" aria-label="上一页预设"><svg width="12" height="18"><use href="#arrow"/></svg></button>
-  <div id="scroll" aria-label="预设卷轴"></div>
-  <button id="next" aria-label="下一页预设"><svg width="12" height="18"><use href="#arrow"/></svg></button>
+  <button id="prev" aria-label="上一页预设" data-en-label="Previous presets"><svg width="12" height="18"><use href="#arrow"/></svg></button>
+  <div id="scroll" aria-label="预设卷轴" data-en-label="Presets"></div>
+  <button id="next" aria-label="下一页预设" data-en-label="Next presets"><svg width="12" height="18"><use href="#arrow"/></svg></button>
  </div>
  <form id="save" hidden>
-  <input id="presetName" placeholder="预设名（同名覆盖）" maxlength="24" required aria-label="预设名称">
-  <button>保存</button><button type="button" id="cancel">取消</button>
+  <input id="presetName" placeholder="预设名（同名覆盖）" maxlength="24" required aria-label="预设名称" data-en-label="Preset name" data-en-placeholder="Preset name (replaces duplicates)">
+  <button data-en="Save">保存</button><button type="button" id="cancel" data-en="Cancel">取消</button>
  </form>
  <section id="reco" hidden><strong></strong><p></p></section>
  <div class="search">
   <svg width="16" height="16" viewBox="0 0 18 18" stroke="currentColor" stroke-width="1.5" fill="none"><circle cx="7.5" cy="7.5" r="5.5"/><path d="m12 12 5 5"/></svg>
-  <input type="search" id="search" placeholder="搜牌名，点★定目标…" autocomplete="off" aria-label="搜牌名">
-  <button id="clearSearch" hidden aria-label="清除搜索">×</button>
+  <input type="search" id="search" placeholder="搜牌名，点★定目标…" autocomplete="off" aria-label="搜牌名" data-en-label="Search cards" data-en-placeholder="Search cards or click ☆ to set a target">
+  <button id="clearSearch" hidden aria-label="清除搜索" data-en-label="Clear search">×</button>
  </div>
- <nav class="tabs" aria-label="筛选牌池">
-  <button data-filter="all" aria-pressed="true">全部</button><button data-filter="star">★目标 <span id="stars"></span></button>
-  <button data-filter="sect">门派</button><button data-filter="side">副职</button>
+ <nav class="tabs" aria-label="筛选牌池" data-en-label="Filter cards">
+  <button data-filter="all" aria-pressed="true" data-en="All">全部</button><button data-filter="star"><span data-en="★ Targets">★目标</span> <span id="stars"></span></button>
+  <button data-filter="sect" data-en="Sect">门派</button><button data-filter="side" data-en="Side job">副职</button>
  </nav>
  <div class="legend"><span id="total"></span><span id="columns"></span></div>
- <div id="list"><p class="empty">正在载入图鉴…</p></div>
+ <div id="list"><p class="empty" data-en="Loading cards…">正在载入图鉴…</p></div>
  <footer></footer><div id="notice" role="status" hidden></div>
 </main>
 <script>
@@ -354,7 +374,7 @@ window.__yxSetPinned = on => {
   if (!btn) return
   btn.classList.toggle('on', !!on)
   btn.setAttribute('aria-pressed', !!on)
-  btn.querySelector('span').textContent = on ? '已钉' : '滑边'
+  btn.querySelector('span').textContent = on ? t('已钉','Pinned') : t('滑边','Pin')
 }
 window.__yxRefresh = async () => {
   try {
@@ -366,10 +386,16 @@ window.__yxRefresh = async () => {
     render()
   } catch {}
 }
-postHost('ready')
 const $ = id => document.getElementById(id)
 const pct = p => p > 0 && p < .001 ? '<0.1%' : (100*p).toFixed(1)+'%'
-const phase = ['','炼','筑','金','元','化']
+let english = false, phaseNames, phase = ['','炼','筑','金','元','化']
+const t = (zh,en) => english ? en : zh
+const groupNames = {
+  'cloud-spirit':'Cloud Spirit Sword Sect', heptastar:'Heptastar Pavilion',
+  'five-element':'Five Elements Alliance', 'duan-xuan':'Duan Xuan Sect',
+  elixirist:'Elixirist', fuluist:'Fuluist', musician:'Musician', painter:'Painter',
+  'formation-master':'Formation Master', 'plant-master':'Plant Master', 'fortune-teller':'Fortune Teller'
+}
 let catalog, presets = [], routeState = {enabled:false, active_route:'', routes:[]}, live = {}, filter = 'all', targets = new Map()
 let pending = Promise.resolve(), revision = 0, lastLive, noticeTimer, previousSect, lastAutoKey = ''
 const currentSect = () => live.connected ? catalog.sects[live.sect_id-1] : catalog.sects.find(g => g.id === $('sect').value)
@@ -377,6 +403,37 @@ const currentJob = () => live.connected ? catalog.side_jobs[live.career_id-1] : 
 function key(name) {
   const normalized = String(name).replaceAll('·','•')
   return Object.hasOwn(catalog.aliases, normalized) ? catalog.aliases[normalized] : normalized
+}
+// Display names only. Targets, presets and share codes use the original card keys.
+function cardName(name) {
+  const names = catalog.english_names
+  if (!english || !names) return name
+  const k = key(name)
+  return Object.hasOwn(names,k) ? names[k] : Object.hasOwn(names,name) ? names[name] : name
+}
+function displayName(c) {
+  return (english && c.name_en) || cardName(c.name)
+}
+function searchText(name) {
+  return name.toLowerCase().replace(/[\s·•.:,'’–—-]/g,'')
+}
+function groupLabel(group) {
+  return (english && groupNames[group?.id]) || group?.label
+}
+function setEnglish() {
+  english = true
+  phase = ['','I','II','III','IV','V']
+  document.documentElement.lang = 'en'
+  for (const el of document.querySelectorAll('[data-en]')) el.textContent = el.dataset.en
+  for (const el of document.querySelectorAll('[data-en-label]')) el.setAttribute('aria-label',el.dataset.enLabel)
+  for (const el of document.querySelectorAll('[data-en-title]')) el.title = el.dataset.enTitle
+  for (const el of document.querySelectorAll('[data-en-placeholder]')) el.placeholder = el.dataset.enPlaceholder
+  window.__yxSetPinned($('pin').classList.contains('on'))
+  $('dock').querySelector('span').textContent = $('dock').classList.contains('left') ? 'Left' : 'Right'
+}
+function shareCounts(presets,routes) {
+  return t(presets+' 个预设、'+routes+' 条路线',
+    presets+(presets===1?' preset, ':' presets, ')+routes+(routes===1?' route':' routes'))
 }
 function element(tag, cls, text) {
   const el = document.createElement(tag)
@@ -390,12 +447,53 @@ function notice(text) {
   $('notice').hidden = false
   noticeTimer = setTimeout(() => $('notice').hidden = true, 2400)
 }
+// The local API returns validation errors in Chinese.
+const errors = {
+  __proto__: null,
+  '预设名须为 1 至 24 字':'Use 1 to 24 characters for the preset name.',
+  '路线名须为 1 至 24 字':'Use 1 to 24 characters for the route name.',
+  '名称须为 1 至 24 个可打印字符':'Use 1 to 24 printable characters for the name.',
+  '请选择有效的门派':'Choose a valid sect.',
+  '请提交目标牌列表':'Select up to 512 target cards.',
+  '牌名无效':'Invalid card name or quantity.',
+  '分享码版本或结构无效':'Invalid share code format or version.',
+  '预设和路线须为列表':'Presets and routes must be lists.',
+  '预设格式无效':'Invalid preset format.',
+  '分享码含同名预设':'The share code contains duplicate preset names.',
+  '预设至少需要一张牌':'A preset needs at least one card.',
+  '路线格式无效':'Invalid route format.',
+  '分享码含同名路线':'The share code contains duplicate route names.',
+  '路线必须包含五个境界':'A route must include all five phases.',
+  '路线绑定无效，请检查引用的预设是否齐全':'Include all presets used by the route.',
+  '内容超过 128 KiB，请分批导出':'The export exceeds 128 KiB. Export in smaller batches.',
+  '分享码须以 YXP1: 开头':'The share code must start with YXP1:',
+  '分享码字符或填充无效':'Invalid share code characters or padding.',
+  '分享码损坏、不完整或超过 128 KiB':'The share code is damaged, incomplete or larger than 128 KiB.',
+  '本地路线文件格式无效':'Invalid local route file.',
+  '内置预设无法修改，请另存新名':'Save a copy of this built-in preset under a new name.',
+  '此名称已用于清空目标':'This name is reserved for clearing targets.',
+  '请先标记目标牌':'Star a card first.',
+  '未找到预设':'Preset not found.',
+  '预设操作无效':'Invalid preset action.',
+  '路线名无效':'Invalid route name.',
+  '未找到路线':'Route not found.',
+  '阶段映射无效':'Invalid phase assignments.',
+  '请提供路线名':'Enter a route name.',
+  '路线操作无效':'Invalid route action.',
+  '部分目标编号无法识别，请在对局中重新标星':'Some cards were not recognized. Star them again during a match.',
+  '请选择有效的导出范围':'Choose what to export.',
+  '本地存在重名记录，请先检查存档':'Check saved presets and routes for duplicate names.',
+  '请求体为空或过大':'The request is empty or too large.',
+  '请求格式无效，请检查分享码':'Invalid request. Check the share code.',
+  '写入失败，请检查数据目录':'Could not save. Check the data folder.',
+  '无法读取预设或目标文件':'Could not read presets or targets.'
+}
 async function request(url, body) {
   const r = await fetch('/api/'+url, body === undefined ? {} : {
     method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)
   })
   const data = await r.json()
-  if (!r.ok) throw Error(data.error || '连接失败')
+  if (!r.ok) throw Error(english ? errors[data.error] || 'Request failed.' : data.error || '连接失败')
   return data
 }
 function parseTarget(raw) {
@@ -430,11 +528,11 @@ function sync(names) {
   // Serialize quick star clicks. Do not let an older response replace a newer edit.
   pending = pending.then(() => request('live-targets',values)).catch(async err => {
     if (version !== revision) return
-    notice('目标未同步 · '+err.message)
+    notice(t('目标未同步 · ','Targets not saved · ')+err.message)
     try {
       const stored = await request('live-targets')
       if (version === revision) { select(stored); render() }
-    } catch { notice('目标未同步，请检查本地服务') }
+    } catch { notice(t('目标未同步，请检查本地服务','Could not refresh targets. Check the local service.')) }
   })
 }
 let armed, disarmTimer
@@ -445,7 +543,7 @@ function disarm() {
   armed.button.textContent = armed.label
   armed = null
 }
-function confirmed(button, label='确认删除') {
+function confirmed(button, label=t('确认删除','Delete?')) {
   const yes = armed?.button === button
   disarm()
   if (yes) return true
@@ -486,8 +584,8 @@ function renderPresets() {
     const apply = element('button','apply',preset.name)
     apply.title = preset.cards.map(raw => {
       const parsed = parseTarget(raw)
-      return parsed.count > 0 ? parsed.name + '×' + parsed.count : parsed.name
-    }).join('、')
+      return cardName(parsed.name) + (parsed.count > 0 ? '×'+parsed.count : '')
+    }).join(t('、',', '))
     apply.setAttribute('aria-pressed',active)
     apply.onclick = () => {
       if (active) { filter = 'all'; sync([]); return }
@@ -501,11 +599,11 @@ function renderPresets() {
     chip.append(apply)
     if (!preset.builtin) {
       const remove = element('button','remove','×')
-      remove.title = '删除预设「'+preset.name+'」'
+      remove.title = t('删除预设「'+preset.name+'」','Delete preset “'+preset.name+'”')
       remove.setAttribute('aria-label',remove.title)
       remove.onclick = async () => {
         const bound = routeState.routes.some(r => Object.values(r.stages).includes(preset.name))
-        if (!confirmed(remove, bound ? '解绑并删除' : '确认删除')) return
+        if (!confirmed(remove, bound ? t('解绑并删除','Unlink and delete?') : undefined)) return
         await updatePreset({action:'delete', name:preset.name})
       }
       chip.append(remove)
@@ -529,8 +627,8 @@ async function updatePreset(data) {
       $('presetName').value = ''
       const chip = [...document.querySelectorAll('.apply')].find(el => el.textContent === data.name)
       chip?.scrollIntoView({block:'nearest',inline:'nearest'})
-      notice('已保存「'+data.name+'」')
-    } else notice(result.routes ? '预设已删除，关联境界改为保持不变' : '预设已删除')
+      notice(t('已保存「'+data.name+'」','Saved “'+data.name+'”'))
+    } else notice(result.routes ? t('预设已删除，关联境界改为保持不变','Preset deleted. Linked phases will keep their targets.') : t('预设已删除','Preset deleted.'))
     return true
   } catch(err) { notice(err.message) }
 }
@@ -540,18 +638,23 @@ function renderHeader() {
   $('offline').hidden = online
   document.querySelector('.status').hidden = !online
   $('connection').classList.toggle('live',online)
-  $('connection').textContent = online ? '实况' : '图鉴'
-  $('columns').textContent = online ? '概率 ↓  ｜  张数' : '初始张数'
+  $('connection').textContent = online ? t('实况','Live') : t('图鉴','Pool')
+  $('columns').textContent = online ? t('概率 ↓  ｜  张数','Draw odds ↓  ·  Left') : t('初始张数','Starting copies')
   const footer = document.querySelector('footer')
   $('reco').hidden = true
   if (!online) {
-    footer.textContent = '离线图鉴 · 开启游戏内「换牌牌库数量」后同步'
+    footer.textContent = t('离线图鉴 · 开启游戏内「换牌牌库数量」后同步','For live counts, enable “Show deck changes on card exchange”.')
     return
   }
-  $('round').textContent = '第 '+live.round+' 轮 · '+catalog.phase_labels[live.phase-1]
-  $('group').textContent = [sect?.label,job?.label].filter(Boolean).join(' / ')
-  $('chance').textContent = (live.is_first_exchange?'首换 · ':'')+'余 '+live.replace_chance+' 次'
-  footer.textContent = '门派 '+pct(live.sect_select_prob || 0)+' · '+live.sect_remaining+' 张　｜　副职 '+pct(live.side_select_prob || 0)+' · '+live.side_remaining+' 张'
+  $('round').textContent = t('第 '+live.round+' 轮','Round '+live.round)+' · '+phaseNames[live.phase-1]
+  $('group').textContent = [groupLabel(sect),groupLabel(job)].filter(Boolean).join(' / ')
+  const extra = live.replace_chance === 0 && live.hand_advice?.length
+  $('chance').textContent = english
+    ? (live.is_first_exchange?'First exchange · ':'Exchanges · ')+(extra?'0 regular · Can exchange':live.replace_chance+' left')
+    : (live.is_first_exchange?'首换 · ':'')+'余 '+live.replace_chance+' 次'+(extra?' · 可换牌':'')
+  footer.textContent = english
+    ? 'Sect '+pct(live.sect_select_prob || 0)+' ('+live.sect_remaining+') · Side job '+pct(live.side_select_prob || 0)+' ('+live.side_remaining+')'
+    : '门派 '+pct(live.sect_select_prob || 0)+' · '+live.sect_remaining+' 张　｜　副职 '+pct(live.side_select_prob || 0)+' · '+live.side_remaining+' 张'
   const best = live.recommended_id > 0 && live.hand_advice?.find(row => row.out_id === live.recommended_id)
   if (!best) return
   const targetEntry = targets.get(key(best.out_card)) || targets.get(String(best.out_id))
@@ -562,11 +665,14 @@ function renderHeader() {
   const rate = targeted ? best.target_probability : best.current_phase_probability
   const gain = targeted ? best.delta_vs_worst : rate - Math.min(...live.hand_advice.map(a => a.current_phase_probability))
   $('reco').hidden = false
-  $('reco').querySelector('strong').textContent = '✦ 建议换出「'+best.out_card+'」'+(isOverflowTarget?'（溢出 '+bestOwned+'/'+targetEntry.count+'）':'')
-  const modeLabel = targeted ? '目标命中 ' : (live.all_targets_fulfilled ? '目标已齐 · 本境 ' : '本境命中 ')
+  const name = (english && live.hand_cards?.find(c => c.id === best.out_id)?.name_en) || cardName(best.out_card)
+  $('reco').querySelector('strong').textContent = t('✦ 建议换出「'+name+'」','✦ Exchange “'+name+'”')+
+    (isOverflowTarget ? t('（溢出 ',' (surplus ')+bestOwned+'/'+targetEntry.count+t('）',')') : '')
+  const modeLabel = targeted ? t('目标命中 ','Target chance ') :
+    live.all_targets_fulfilled ? t('目标已齐 · 本境 ','Targets met · Current phase ') : t('本境命中 ','Current phase ')
   const detail = gain > 0.00005
-    ? [modeLabel+pct(rate)+'　相比最差 ', element('b','','+'+(100*gain).toFixed(2)+' 个百分点')]
-    : [modeLabel+pct(rate)+(live.hand_advice.length===1?'　（仅余此可换手牌）':'　（同等命中率）')]
+    ? [modeLabel+pct(rate)+t('　相比最差 ',' · '), element('b','','+'+(100*gain).toFixed(2)+t(' 个百分点',' pts vs. worst'))]
+    : [modeLabel+pct(rate)+(live.hand_advice.length===1?t('　（仅余此可换手牌）',' · Only eligible card'):t('　（同等命中率）',' · Equal odds'))]
   $('reco').querySelector('p').replaceChildren(...detail)
 }
 function renderList() {
@@ -576,7 +682,7 @@ function renderList() {
   $('clear').disabled = !targets.size
   $('copyStars').disabled = !targets.size
   $('clearSearch').hidden = !$('search').value
-  const q = $('search').value.trim().replaceAll(/[·•\s]/g,'')
+  const q = searchText($('search').value)
   let rows = live.connected ? live.card_probs.slice() :
     [currentSect(),currentJob()].flatMap((g,i) => (g?.cards || []).map(c => ({...c,deck:i?'side':'sect',remaining:c.initial_copies})))
   const targetOf = c => targets.get(key(c.name)) || targets.get(String(c.id))
@@ -591,9 +697,9 @@ function renderList() {
     if (['side','sect'].includes(filter) && c.deck !== filter) return false
     if (!q) return true
     const aliases = Object.keys(catalog.aliases).filter(alias => key(alias) === key(c.name))
-    return [c.name,key(c.name),...aliases].some(n => n.replaceAll(/[·•\s]/g,'').includes(q))
+    return [c.name,key(c.name),displayName(c),...aliases].some(n => searchText(n).includes(q))
   })
-  $('total').textContent = '牌名 · '+rows.length+' 种'
+  $('total').textContent = t('牌名 · '+rows.length+' 种',rows.length+(rows.length===1?' card':' cards'))
   const peak = Math.max(.000001, ...rows.map(c => c.order_prob || 0))
   const frag = document.createDocumentFragment()
   for (const c of rows) {
@@ -608,22 +714,25 @@ function renderList() {
     row.setAttribute('role','button')
     row.tabIndex = 0
     row.setAttribute('aria-pressed',star)
-    row.title = c.outside ? '当前牌池没有这张牌，点击移除目标' :
-      (c.deck==='side'?'副职':'门派')+' · '+catalog.phase_labels[c.phase-1]+' · '+c.name+
-      (wanted > 0 ? (live.connected ? ' · 目标 '+owned+'/'+wanted+' 张' : ' · 期望 '+wanted+' 张') : '')+
-      (overflow ? '（溢出已纳入换牌）' : fulfilled ? '（已齐，不再计入目标概率）' : '')+
-      (c.front_removed?' · 已从前部移除 '+c.front_removed+' 张':'')
-    if (c.count_source === 'initial') row.title += ' · 官方未列出，按初始张数推算'
-    if (c.count_source === 'live') row.title += ' · 官方剩余张数'
+    const name = displayName(c)
+    row.title = c.outside ? t('当前牌池没有这张牌，点击移除目标','Outside the current pool. Click to unstar.') :
+      (c.deck==='side'?t('副职','Side job'):t('门派','Sect'))+' · '+phaseNames[c.phase-1]+' · '+name+
+      (wanted > 0 ? (live.connected ? t(' · 目标 ',' · Target ')+owned+'/' : t(' · 期望 ',' · Wanted '))+wanted+t(' 张','') : '')+
+      (overflow ? t('（溢出已纳入换牌）',' (surplus available to exchange)') :
+        fulfilled ? t('（已齐，不再计入目标概率）',' (fulfilled, excluded from target odds)') : '')+
+      (c.front_removed?t(' · 已从前部移除 ',' · Removed from front × ')+c.front_removed+t(' 张',''):'')
+    if (c.count_source === 'initial') row.title += t(' · 官方未列出，按初始张数推算',' · Based on starting copies')
+    if (c.count_source === 'live') row.title += t(' · 官方剩余张数',' · Remaining copies reported by the game')
     row.append(element('span','star',fulfilled?'✓':star?'★':'☆'))
     if (c.phase) row.append(element('span','realm p'+c.phase,phase[c.phase]))
-    row.append(element('span','name',c.name))
-    if (c.front_removed) row.append(element('span','tag','压底'))
-    if (overflow) row.append(element('span','tag over','溢可换'))
-    if (c.conditional || c.mutated_from) row.append(element('span','tag',c.conditional?'条件':'变异'))
+    const info = english ? element('span','card-info') : row
+    info.append(element('span','name',name))
+    if (c.front_removed) info.append(element('span','tag',t('压底','Deeper')))
+    if (overflow) info.append(element('span','tag over',t('溢可换','Surplus')))
+    if (c.conditional || c.mutated_from) info.append(element('span','tag',c.conditional?t('条件','Conditional'):t('变异','Variant')))
     if (star && !c.outside) {
       const qty = element('span','qty')
-      qty.title = '设置期望张数（点 −/+ 或滚轮；∞ 为不限张数）'
+      qty.title = t('设置期望张数（点 −/+ 或滚轮；∞ 为不限张数）','Use −/+ or scroll to set the desired number of copies. ∞ means unlimited.')
       const setQuota = nextCount => {
         const clamped = Math.max(0, Math.min(16, nextCount))
         const next = new Map(targets)
@@ -634,7 +743,7 @@ function renderList() {
       const minus = element('button','qbtn','−')
       minus.type = 'button'
       minus.disabled = wanted === 0
-      minus.setAttribute('aria-label','减少期望张数')
+      minus.setAttribute('aria-label',t('减少期望张数','Decrease target quantity'))
       minus.onclick = e => { e.stopPropagation(); setQuota(wanted > 1 ? wanted - 1 : 0) }
       const valText = wanted === 0 ? '∞' : (live.connected ? owned+'/'+wanted : '×'+wanted)
       const val = element('span','qval',valText)
@@ -642,20 +751,21 @@ function renderList() {
       const plus = element('button','qbtn','+')
       plus.type = 'button'
       plus.disabled = wanted >= 16
-      plus.setAttribute('aria-label','增加期望张数')
+      plus.setAttribute('aria-label',t('增加期望张数','Increase target quantity'))
       plus.onclick = e => { e.stopPropagation(); setQuota(wanted + 1) }
       qty.onwheel = e => {
         e.preventDefault(); e.stopPropagation()
         setQuota(e.deltaY < 0 ? Math.min(16, wanted + 1) : (wanted > 1 ? wanted - 1 : 0))
       }
       qty.append(minus, val, plus)
-      row.append(qty)
+      info.append(qty)
     }
+    if (english) row.append(info)
     let label = ''
-    if (c.outside) label = '池外'
-    else if (locked) label = '未解锁'
+    if (c.outside) label = t('池外','Outside')
+    else if (locked) label = t('未解锁','Locked')
     else if (live.connected) label = pct(c.order_prob)
-    row.append(element('span','prob',label),element('span','count',c.outside?'—':c.remaining+'张'))
+    row.append(element('span','prob',label),element('span','count',c.outside?'—':c.remaining+t('张','')))
     if (c.order_prob > 0) {
       const bar = element('i','filament')
       bar.style.width = (c.order_prob/peak*100)+'%'
@@ -671,7 +781,8 @@ function renderList() {
     row.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleRow() } }
     frag.append(row)
   }
-  if (!rows.length) frag.append(element('p','empty',q?'没有匹配的牌':filter==='star'?'点击牌名旁的 ☆，标记目标牌':'尚未选择副职'))
+  if (!rows.length) frag.append(element('p','empty',q?t('没有匹配的牌','No matching cards.'):
+    filter==='star'?t('点击牌名旁的 ☆，标记目标牌','Click ☆ to target a card.'):t('尚未选择副职','No side job selected.')))
   $('list').replaceChildren(frag)
 }
 function activeRoute() {
@@ -684,18 +795,18 @@ function renderRoutes() {
   $('routeEnable').disabled = !active
   const on = routeState.enabled && !!active
   $('autoToggle').classList.toggle('on', on)
-  const label = on ? '境变·'+active.name : '境变自动'
+  const label = on ? t('境变·','Auto · ')+active.name : t('境变自动','Routes')
   $('autoToggle').querySelector('span').textContent = label
-  $('autoToggle').title = on ? label : '按境界自动切换目标预设'
+  $('autoToggle').title = on ? label : t('按境界自动切换目标预设','Switch target presets at each breakthrough')
   $('routeEnable').classList.toggle('on', routeState.enabled)
-  $('routeEnable').textContent = routeState.enabled ? '自动:开' : '自动:关'
+  $('routeEnable').textContent = routeState.enabled ? t('自动:开','Auto on') : t('自动:关','Auto off')
 
   const sel = $('routeSelect')
   sel.replaceChildren()
   if (!routeState.routes.length) {
-    sel.add(new Option('暂无路线，请点 +路线 新建', ''))
+    sel.add(new Option(t('暂无路线，请点 +路线 新建','Create a route'), ''))
   } else {
-    if (!active) sel.add(new Option('请选择路线',''))
+    if (!active) sel.add(new Option(t('请选择路线','Select route'),''))
     for (const r of routeState.routes) sel.add(new Option(r.name, r.name))
     sel.value = active?.name || ''
   }
@@ -705,35 +816,36 @@ function renderRoutes() {
   const box = $('stageRows')
   box.replaceChildren()
   if (!active) {
-    $('routeHint').textContent = '先新建路线，再给 5 个境界分别绑预设'
+    $('routeHint').textContent = t('先新建路线，再给 5 个境界分别绑预设','Create a route to set targets for each phase.')
     return
   }
-  $('routeHint').textContent = on ? '突破至新境界将自动切换目标★' : '开启右侧「自动:开」后生效'
+  $('routeHint').textContent = on ? t('突破至新境界将自动切换目标★','Targets change at each breakthrough.') :
+    t('开启右侧「自动:开」后生效','Turn on Auto to switch at breakthroughs.')
   for (let p = 1; p <= 5; p++) {
     const row = element('div', 'stage-row')
-    row.append(element('span', 'realm p'+p, phase[p]))
+    row.append(element('span', 'realm p'+p, english ? phaseNames[p-1] : phase[p]))
     const pick = document.createElement('select')
-    pick.setAttribute('aria-label', catalog.phase_labels[p-1]+'预设')
-    pick.add(new Option('— 保持不变 —', ''))
-    pick.add(new Option('（清空目标）', '__clear__'))
-    for (const pr of presets) pick.add(new Option(pr.name + ' ('+pr.cards.length+'张)', pr.name))
+    pick.setAttribute('aria-label', phaseNames[p-1]+t('预设',' preset'))
+    pick.add(new Option(t('— 保持不变 —','Keep targets'), ''))
+    pick.add(new Option(t('（清空目标）','Clear targets'), '__clear__'))
+    for (const pr of presets) pick.add(new Option(pr.name + ' ('+pr.cards.length+t('张)',')'), pr.name))
     const curVal = active.stages?.[String(p)] || ''
-    if (curVal && ![...pick.options].some(o => o.value === curVal)) pick.add(new Option(curVal+' (已删)', curVal))
+    if (curVal && ![...pick.options].some(o => o.value === curVal)) pick.add(new Option(curVal+t(' (已删)',' (deleted)'), curVal))
     pick.value = curVal
     pick.onchange = () => {
       const stages = {...active.stages, [String(p)]: pick.value}
       saveRoute({action:'save', name:active.name, sect:active.sect || currentSect()?.id || '', stages})
     }
-    const snapBtn = element('button', '', '存当前★')
+    const snapBtn = element('button', '', t('存当前★','Save ★'))
     snapBtn.type = 'button'
-    snapBtn.title = '把当前标星的目标牌存为预设并绑定到'+catalog.phase_labels[p-1]
+    snapBtn.title = t('把当前标星的目标牌存为预设并绑定到','Save current targets for ')+phaseNames[p-1]
     snapBtn.onclick = async () => {
-      if (!targets.size) return notice('请先用 ☆ 标记目标牌')
-      const pname = [...active.name].slice(0,22).join('') + '·' + phase[p]
-      if (!await updatePreset({action:'save', name:pname, sect:currentSect()?.id, cards:[...targets.values()]})) return
+      if (!targets.size) return notice(t('请先用 ☆ 标记目标牌','Star a card first.'))
+      const pname = [...active.name].slice(0,23-phase[p].length).join('') + '·' + phase[p]
+      if (!await updatePreset({action:'save', name:pname, sect:currentSect()?.id, cards:serializeTargets()})) return
       const stages = {...active.stages, [String(p)]: pname}
       if (!await saveRoute({action:'save', name:active.name, sect:active.sect || currentSect()?.id || '', stages})) return
-      notice('已绑定「'+catalog.phase_labels[p-1]+' → '+pname+'」')
+      notice(t('已绑定「','Linked “')+phaseNames[p-1]+' → '+pname+t('」','”'))
     }
     row.append(pick, snapBtn)
     box.append(row)
@@ -756,14 +868,14 @@ function applyRouteForPhase(p, silent) {
   if (!binding) return false
   if (binding === '__clear__') {
     sync([])
-    if (!silent) notice('境变自动：'+catalog.phase_labels[p-1]+' → 清空目标')
+    if (!silent) notice(t('境变自动：','Route · ')+phaseNames[p-1]+t(' → 清空目标',' → Clear targets'))
     return true
   }
   const pr = presets.find(x => x.name === binding)
   if (!pr) return false
   chosenPreset = pr.name
   sync(pr.cards)
-  if (!silent) notice('境变自动：'+catalog.phase_labels[p-1]+' → 「'+pr.name+'」')
+  if (!silent) notice(t('境变自动：','Route · ')+phaseNames[p-1]+t(' → 「',' → “')+pr.name+t('」','”'))
   return true
 }
 function render() { renderHeader(); renderPresets(); renderList() }
@@ -773,16 +885,18 @@ async function poll() {
     if (!catalog) {
       const [data,saved,rts] = await Promise.all([request('catalog'),request('presets'),request('routes')])
       catalog = data
+      if (data.language === 'en') setEnglish()
+      phaseNames = english ? ['Meditation','Foundation','Virtuoso','Immortality','Incarnation'] : data.phase_labels
       presets = saved.presets
       routeState = rts
       select(saved.active_targets)
       renderRoutes()
       for (const [id,groups] of [['sect',data.sects],['job',data.side_jobs]])
-        for (const group of groups) $(id).add(new Option(group.label,group.id))
+        for (const group of groups) $(id).add(new Option(groupLabel(group),group.id))
     } else if (!catalog.season_live && Date.now() >= nextCatalog) {
       nextCatalog = Date.now() + 3000
       const fresh = await request('catalog')
-      if (fresh.season_live) { catalog = fresh; render() }
+      if (fresh.season_live) { catalog = fresh; stripKey = undefined; render() }
     }
     const state = await request('live')
     failures = 0
@@ -806,8 +920,8 @@ async function poll() {
     if (++failures < 2 && catalog) return
     if (catalog && live.connected) { live = {connected:false}; render() }
     lastLive = null
-    $('connection').textContent = '断开'
-    if (!catalog) $('list').textContent = '正在重连本地服务…'
+    $('connection').textContent = t('断开','Offline')
+    if (!catalog) $('list').textContent = t('正在重连本地服务…','Reconnecting…')
     console.warn(err.message)
   } finally { setTimeout(poll,550) }
 }
@@ -840,25 +954,25 @@ $('routeForm').onsubmit = async e => {
   e.preventDefault()
   const name = $('routeName').value.trim()
   if (!name) return
-  if (routeState.routes.some(r => r.name === name)) return notice('路线已存在，请另取名称')
+  if (routeState.routes.some(r => r.name === name)) return notice(t('路线已存在，请另取名称','A route already has that name.'))
   if (!await saveRoute({action:'save', name, sect:currentSect()?.id || '', stages:{}})) return
   $('routeForm').hidden = true
   $('routeName').value = ''
-  notice('已新建路线「'+name+'」')
+  notice(t('已新建路线「'+name+'」','Created route “'+name+'”'))
 }
 $('routeDel').onclick = async () => {
   const active = activeRoute()
   if (!active) return
   if (!confirmed($('routeDel'))) return
   if (!await saveRoute({action:'delete', name:active.name})) return
-  notice('路线已删除')
+  notice(t('路线已删除','Route deleted.'))
 }
 $('routeApplyNow').onclick = () => {
   const p = live.connected ? live.phase : 1
-  if (!applyRouteForPhase(p, false)) notice('当前境界未绑定预设')
+  if (!applyRouteForPhase(p, false)) notice(t('当前境界未绑定预设','No preset for this phase.'))
 }
 $('new').onclick = () => {
-  if (!targets.size) return notice('请先用 ☆ 标记目标牌')
+  if (!targets.size) return notice(t('请先用 ☆ 标记目标牌','Star a card first.'))
   if (!$('save').hidden) return drawer('')
   drawer('save')
   $('presetName').focus()
@@ -873,13 +987,12 @@ $('next').onclick = () => $('scroll').scrollBy({left:200,behavior:'smooth'})
 $('scroll').onwheel = e => { if (e.deltaY) {e.preventDefault(); $('scroll').scrollLeft += e.deltaY} }
 $('pin').onclick = async () => {
   const pinned = $('pin').classList.toggle('on')
-  $('pin').setAttribute('aria-pressed', pinned)
-  $('pin').querySelector('span').textContent = pinned ? '已钉' : '滑边'
+  window.__yxSetPinned(pinned)
   await window.pywebview?.api.set_pinned?.(pinned)
 }
 $('dock').onclick = async () => {
   const left = $('dock').classList.toggle('left')
-  $('dock').querySelector('span').textContent = left?'靠左':'靠右'
+  $('dock').querySelector('span').textContent = left?t('靠左','Left'):t('靠右','Right')
   await window.pywebview?.api.set_dock_side(left?'left':'right')
 }
 $('close').onclick = () => window.pywebview ? window.pywebview.api.close_window() : window.close()
@@ -912,7 +1025,7 @@ async function copyShare(scope) {
   const preview = $('preview')
   try {
     if (scope === 'targets') await pending
-    const name = scope === 'route' ? activeRoute()?.name : '当前目标'
+    const name = scope === 'route' ? activeRoute()?.name : t('当前目标','Current targets')
     const result = await request('share/export',{scope,name,sect:currentSect()?.id})
     preview.value = result.code
     try { await navigator.clipboard.writeText(result.code) }
@@ -920,9 +1033,9 @@ async function copyShare(scope) {
       preview.focus()
       preview.select()
       try { if (!document.execCommand('copy')) throw Error() }
-      catch { return notice('已生成导出码，请选中后按 Ctrl+C 复制') }
+      catch { return notice(t('已生成导出码，请选中后按 Ctrl+C 复制','Select the code and press Ctrl+C to copy it.')) }
     }
-    notice('已复制 · '+result.preset_count+' 个预设、'+result.route_count+' 条路线')
+    notice(t('已复制 · ','Copied · ')+shareCounts(result.preset_count,result.route_count))
   } catch(err) { notice(err.message) }
 }
 $('copyAll').onclick = () => copyShare('all')
@@ -932,7 +1045,7 @@ $('preview').onclick = () => $('preview').select()
 $('importForm').onsubmit = async e => {
   e.preventDefault()
   const code = $('importCode').value.trim()
-  if (!code) return notice('请粘贴分享码')
+  if (!code) return notice(t('请粘贴分享码','Paste a share code first.'))
   if ($('importBtn').disabled) return
   $('importBtn').disabled = true
   try {
@@ -942,10 +1055,11 @@ $('importForm').onsubmit = async e => {
     renderPresets()
     renderRoutes()
     $('importCode').value = ''
-    notice('成功导入 '+result.imported_presets+' 个预设、'+result.imported_routes+' 条路线')
+    notice(t('成功导入 ','Imported ')+shareCounts(result.imported_presets,result.imported_routes))
   } catch(err) { notice(err.message) }
   finally { $('importBtn').disabled = false }
 }
+postHost('ready')
 poll()
 </script>
 </body>

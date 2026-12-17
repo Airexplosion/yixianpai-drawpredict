@@ -15,6 +15,10 @@
    - **玉简传书（导出码 / 导入码）**：点击 `导码` 可生成紧凑单行 `YXP1:...` 分享码，一键导出或合并导入全部配置、单条五境路线、单个预设或当前星标。
    - **全屏边缘自动收起 & `F9` 随时呼出**：窗口化时贴附在游戏窗口外侧；全屏/最大化时自动收起成一条 **12px 可点击的墨金玉简边条**（带折箭提示），鼠标贴近屏幕右侧（或切换靠左后的左侧）边缘即平滑滑出，点击边条或随时按 **`F9`** 均可一键呼出/收起（即便之前点了 `×` 关闭也能按 `F9` 重新拉起）；后台独立算力线程持续刷新光圈与五境自动路线，跨局不掉线、置顶防被全屏游戏覆盖。用户预设与路线保存在 `%LOCALAPPDATA%\YxDrawPredict\`，更新 MOD 不丢配置。
 
+游戏语言为英语时，玉简启动后自动使用英文界面和游戏内英文牌名。其他语言仍显示中文。两种界面共用星标、预设、路线和分享码。
+
+**English** — Set the game language to English and restart the game. Press `F9` to show or hide Draw Predictor, `F8` to toggle the recommended card highlight and `/` to search by English or Chinese name. Stars, presets, routes and share codes work across both languages.
+
 > **安全说明**：本 MOD 含原生代码（`YxDrawOverlay.dll`、`YxDrawOverlayHost.exe`、`YxWebView.dll`），仅只读获取当前对局牌池与手牌并在本地回环端口运行计算与悬浮窗，不发任何游戏网络包、不修改游戏逻辑。
 
 ---
@@ -35,7 +39,7 @@
   - `src/` — ILRuntime `net40` 轻量化传感器与贴边光圈（`DrawPredict.dll`）
   - `native-src/overlay.c` — 原生通道启动器（`YxDrawOverlay.dll`）
   - `native-src/webview.cpp` — 静态链接 Edge WebView2 的轻量封装（`YxWebView.dll`）
-  - `native-src/OverlayHost/` — .NET 9 NativeAOT 独立宿主（Ghost-Prefix 引擎、本地 HTTP API、`YXP1:` 分享码编解码、Win32 吸附窗口）
+  - `native-src/OverlayHost/` — .NET 9 NativeAOT 独立宿主（按换牌记录联合推演两堆牌序，旧版快照沿用 Ghost-Prefix；本地 HTTP API、`YXP1:` 分享码编解码、Win32 吸附窗口）
   - `tests/` & `native-src/OverlayHost.Tests/` — C# 单元测试与跨语言数值一致性测试
 - `engine/` — Python 牌池状态机、Ghost-Prefix 顺序统计量引擎与换牌决策优化器
 - `research/` — 蒙特卡洛仿真验证脚本与排位录像回测脚本
@@ -53,6 +57,7 @@
 .\mod\native-src\build.ps1
 
 # 2. 编译 ILRuntime 插件（通过参数指定 SDK 与游戏引用目录，或放进 mod/sdk-bin 与 mod/refs）
+# 游戏引用目录需包含游戏自带的 netstandard.dll
 dotnet build mod/DrawPredict.csproj -c Release `
   -p:YxSdkDir="<path-to-sdk>" `
   -p:YxRefs="<path-to-refs>"
