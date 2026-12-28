@@ -12,14 +12,16 @@ public sealed class LiveSessionTests
     static double Target(JsonObject live) => live["hand_advice"]![0]!["target_probability"]!.GetValue<double>();
 
     [Theory]
-    [InlineData("exchanges", 0, 0.04)]
+    [InlineData("exchanges", 0, 0.2)]
     [InlineData("exchanges", 1, 0.2)]
-    [InlineData("pref_phase", 1, 1d / 31)]
+    [InlineData("pref_phase", 1, 0.2)]
     [InlineData("pref_side", 1, 1)]
-    [InlineData("best_choice", true, 1d / 31)]
-    [InlineData("heavenly_best_choice", true, 1d / 31)]
+    [InlineData("best_choice", true, 0.2)]
+    [InlineData("heavenly_best_choice", true, 0.2)]
     public void Preferences_And_Retries_Apply_To_The_Offer_And_The_Next_Card(string key, object value, double expected)
     {
+        // v48 Section 3 Step 6: 30-sect vs 1-side keeps fixed 456:114 (80%/20%) pile weight
+        // even under pref_phase / best_choice / heavenly_best_choice, and Check 甲 never reselects pile.
         var raw = JsonNode.Parse("""
             {"connected":true,"phase":5,"exchanges":0,"replace_chance":1,
              "pool_catalog":[{"id":1,"phase":5,"deck":"sect","name":"A","initial_copies":96},
@@ -30,6 +32,74 @@ public sealed class LiveSessionTests
         var live = Session().Process(raw, new JsonArray(2));
         Assert.Equal(expected, Odds(live,2), 12);
         Assert.Equal(expected, Target(live), 12);
+    }
+
+    [Fact]
+    public void Early_Refund_Does_Not_Trigger_Heavenly_Best_Choice()
+    {
+        var raw = JsonNode.Parse("""
+            {"connected":true,"phase":5,"exchanges":1,"replace_chance":1,"heavenly_best_choice":true,
+             "pool_catalog":[{"id":1,"phase":5,"deck":"sect","name":"A","initial_copies":6},
+                             {"id":2,"phase":1,"deck":"sect","name":"B","initial_copies":8}],
+             "counts":[[1,6],[2,8]],
+             "hand_cards":[{"id":6000002,"name":"练笔"},{"id":421,"name":"融汇宝珠"}]}
+            """)!.AsObject();
+        var live = Session().Process(raw, new JsonArray(1));
+        var advice = live["hand_advice"]!.AsArray().OfType<JsonObject>().ToDictionary(x => x["out_id"].Int(), x => x["target_probability"]!.GetValue<double>());
+        // 融汇宝珠 refunds late -> triggers 天衍-计出万全 -> guaranteed phase 5 card A (1.0).
+        Assert.Equal(1.0, advice[421], 12);
+        // 练笔 refunds +2 early -> does NOT trigger 天衍-计出万全 -> ordinary draw 6/14.
+        Assert.Equal(6d / 14, advice[6000002], 12);
+    }
+
+    [Fact]
+    public void Generated_Reward_Preserves_CheckA_For_Next_Pile_Draw()
+    {
+        var engine = Session();
+        var raw = JsonNode.Parse("""
+            {"connected":true,"phase":3,"exchanges":0,"replace_chance":2,"curiosity":0,
+             "pool_catalog":[{"id":1,"phase":3,"deck":"sect","name":"A","initial_copies":8},
+                             {"id":2,"phase":1,"deck":"sect","name":"B","initial_copies":8}],
+             "counts":[[1,1],[2,1]],
+             "hand_cards":[{"id":99000001,"name":"重宝现世","raw_id":99010001}]}
+            """)!.AsObject();
+        engine.Process(raw, []);
+        // First exchange is a generated voucher (重宝现世) -> consumes FirstExchange, NOT FirstPileDraw!
+        raw["exchanges"] = 1;
+        raw["replace_chance"] = 1;
+        raw["events"] = JsonNode.Parse("""[{"out":99000001,"out_raw_id":99010001,"id":99000101}]""");
+        raw["hand_cards"] = JsonNode.Parse("""[{"id":99000101,"name":"Talisman"}]""");
+        var live = engine.Process(raw, new JsonArray(1));
+        // Pile is [A, B] (size 2). Because Check 甲 is still active and B is unheld, P(A) = 1.0!
+        Assert.Equal(1.0, Odds(live, 1), 12);
+    }
+
+    [Fact]
+    public void Catnip_Guarantee_Triggers_Even_When_Exchanging_Catnip()
+    {
+        var catalog = new Catalog(AppContext.BaseDirectory, new Files(AppContext.BaseDirectory), false);
+        var catnip = new HandCard(34, "猫薄荷", 1, 34, 1);
+        var rewards = ExchangeRewards.Generate(catnip, 5, 1, curiosity: 1, hadCatnip: false,
+            leading: null, added: [], catalog).ToArray();
+        Assert.Single(rewards);
+        Assert.Equal((34, 1, 1.0), rewards[0]);
+    }
+
+    [Fact]
+    public void Held_Slots_Exclude_Jade_Bottle_For_CheckA()
+    {
+        // B is in owned_counts (jade bottle) but NOT in held_slots -> Check 甲 still rejects B -> P(A) = 1.0.
+        var raw = JsonNode.Parse("""
+            {"connected":true,"phase":3,"exchanges":0,"replace_chance":1,
+             "pool_catalog":[{"id":1,"phase":3,"deck":"sect","name":"A","initial_copies":8},
+                             {"id":2,"phase":1,"deck":"sect","name":"B","initial_copies":8}],
+             "counts":[[1,1],[2,1]],
+             "owned_counts":[[2,1]],
+             "held_slots":[],
+             "hand_cards":[{"id":6000002,"name":"练笔"}]}
+            """)!.AsObject();
+        var live = Session().Process(raw, new JsonArray(1));
+        Assert.Equal(1.0, Odds(live, 1), 12);
     }
 
     [Fact]

@@ -6,13 +6,16 @@ internal sealed class ExchangeHistory(Deck[] decks, Catalog catalog)
 {
     public DrawOrder Order { get; private set; } = new();
     public readonly Dictionary<int,Card> Added = [];
+    public bool FirstPileDraw => previous.FirstPileDraw;
     HashSet<int> poolIds = [];
     List<HandCard> lastHand = [];
+    Dictionary<int,int> lastHeldSlots = [];
     ExchangeState previous;
     int phase, round, receipts, lastChoice;
 
     public void Sync(JsonObject raw, Dictionary<int,Card> meta, JsonArray pool, List<HandCard> hand,
-        Dictionary<int,int>[] counts, int level, int rnd, bool switched, ExchangeState current)
+        Dictionary<int,int>[] counts, int level, int rnd, bool switched, ExchangeState current,
+        Dictionary<int,int> heldSlots, int dualStudy)
     {
         int Pile(int id) => meta.GetValueOrDefault(id)?.Deck == "side" ? 1 : 0;
         foreach (var (id,c) in meta)
@@ -23,14 +26,18 @@ internal sealed class ExchangeHistory(Deck[] decks, Catalog catalog)
 
         var events = raw["events"] as JsonArray;
         int choice = raw["choice_type"].Number() == 0 ? raw["choice_id"].Int() : 0;
+        bool newRound = round != rnd;
         if (phase == 0 || level > phase)
         {
             // Breakthrough shuffles both piles. Count every new copy once,
             // including cards already dealt before the first status update.
             Order = new();
+            bool breakthrough = phase > 0 && level > phase;
+            bool hasRotation = raw["has_rotation"].Bool() != false;
             for (int k = 0; k < 2; k++)
             {
                 var deck = decks[k];
+                if (phase == 0) deck.ExtraWeight = 0;
                 foreach (var (id,n) in counts[k])
                 {
                     var card = meta[id];
@@ -39,23 +46,47 @@ internal sealed class ExchangeHistory(Deck[] decks, Catalog catalog)
                         Math.Max(0,n-deck.Remaining.GetValueOrDefault(id));
                 }
                 deck.Reset(counts[k]);
+                if (breakthrough && hasRotation && level >= 2)
+                {
+                    var prioIds = counts[k].Keys.Where(id => meta[id].Phase == level && meta[id].Copies > 0);
+                    deck.InitBreakthroughPriority(level, k == 1, prioIds);
+                }
+                else
+                {
+                    deck.ClearPriorityWindow();
+                }
+            }
+            if (phase == 0)
+            {
+                receipts = 0;
+                previous = current;
+            }
+            else if (newRound)
+            {
+                receipts = 0;
+                previous.FirstExchange = true;
+                previous.FirstPileDraw = true;
             }
         }
         else
         {
-            bool newRound = round != rnd;
             if (newRound)
             {
                 receipts = 0;
-                previous.First = true;
+                previous.FirstExchange = true;
+                previous.FirstPileDraw = true;
             }
-            void Change(int k, int id, int delta, string kind)
+            void Change(int k, int id, int delta, string kind, bool trackExtra = false)
             {
                 if (delta == 0) return;
                 var d = decks[k];
                 Order.Change(decks,k,id,Math.Abs(delta),kind);
                 d.Change(id,delta);
-                if (delta > 0) d.Cumulative += delta;
+                if (delta > 0)
+                {
+                    d.Cumulative += delta;
+                    if (trackExtra) d.ExtraWeight += delta;
+                }
                 if (kind == "cut") d.Front[id] = d.Front.GetValueOrDefault(id) - delta;
             }
             void Take(int id, DrawOptions options, bool random)
@@ -63,13 +94,17 @@ internal sealed class ExchangeHistory(Deck[] decks, Catalog catalog)
                 int k = Pile(id);
                 if (!decks[k].Remaining.ContainsKey(id)) return;
                 if (random || !Order.Observe(decks,options,k,id)) Change(k,id,-1,"random");
-                else decks[k].Change(id,-1);
+                else
+                {
+                    decks[k].Change(id,-1);
+                    decks[k].ConsumeTopWindow(1);
+                }
             }
 
             var deal = new DrawOptions(meta,level,Deal:true);
             if (switched)
             {
-                // A surviving extra already contributed to the previous job's weight.
+                // Career switch keeps fixed base weight (v48 Section 2), so do not add ExtraWeight.
                 foreach (var (id,n) in decks[1].Remaining.ToArray())
                     if (poolIds.Contains(id) || counts[1].GetValueOrDefault(id) == 0) Change(1,id,-n,"retire");
                 decks[1].Front.Clear();
@@ -80,6 +115,7 @@ internal sealed class ExchangeHistory(Deck[] decks, Catalog catalog)
                 }
             }
 
+            var replayHeld = new Dictionary<int,int>(lastHeldSlots);
             if (events != null)
                 foreach (var e in events.Skip(receipts).OfType<JsonObject>())
                 {
@@ -94,6 +130,7 @@ internal sealed class ExchangeHistory(Deck[] decks, Catalog catalog)
                             case "deal" or "ordinary": Take(id,deal,false); break;
                             case "choice" or "restricted" or "fruit" or "physique": Take(id,deal,true); break;
                         }
+                        if (id > 0) replayHeld[id] = replayHeld.GetValueOrDefault(id) + 1;
                         continue;
                     }
                     var c = meta.GetValueOrDefault(sent);
@@ -102,13 +139,23 @@ internal sealed class ExchangeHistory(Deck[] decks, Catalog catalog)
                     int k = Pile(sent);
                     int cost = Math.Min(card.Cost(c),decks[k].Remaining.GetValueOrDefault(sent));
                     Change(k,sent,-cost,"cut");
-                    var options = previous.Options(meta,level);
+
+                    // Exchanged-out card leaves hand before Check 甲 evaluates held copies.
+                    if (replayHeld.TryGetValue(sent, out int slotCnt))
+                    {
+                        if (slotCnt <= 1) replayHeld.Remove(sent);
+                        else replayHeld[sent] = slotCnt - 1;
+                    }
+                    var heldAfter = replayHeld.Count > 0 ? replayHeld.Keys.ToHashSet() : null;
+                    var options = previous.Options(meta,level,card,heldAfter,dualStudy);
                     int curiosity = previous.Spend(card);
                     if (!ExchangeRewards.Generated(name,level,curiosity))
                     {
                         Take(id,options,options.Preference);
                         previous.ConsumePreference();
+                        previous.ConsumePileDraw();
                     }
+                    if (id > 0) replayHeld[id] = replayHeld.GetValueOrDefault(id) + 1;
                 }
 
             // A type-0 selection removes a random matching copy. A generated
@@ -129,7 +176,7 @@ internal sealed class ExchangeHistory(Deck[] decks, Catalog catalog)
             {
                 var d = decks[k];
                 foreach (var (id,n) in counts[k])
-                    Change(k,id,Math.Max(0,n-d.Remaining.GetValueOrDefault(id)),"add");
+                    Change(k,id,Math.Max(0,n-d.Remaining.GetValueOrDefault(id)),"add",trackExtra:true);
                 foreach (var (id,n) in d.Remaining.ToArray())
                 {
                     int left = counts[k].GetValueOrDefault(id);
@@ -155,8 +202,11 @@ internal sealed class ExchangeHistory(Deck[] decks, Catalog catalog)
                 Take(id,deal,random);
             }
         }
+        bool keptFirstPile = current.FirstExchange ? true : previous.FirstPileDraw;
         previous = current;
+        previous.FirstPileDraw = keptFirstPile;
         lastHand = hand;
+        lastHeldSlots = new Dictionary<int,int>(heldSlots);
         poolIds = pool.Select(c => c!["id"].Int()).ToHashSet();
         receipts = events?.Count ?? 0;
         lastChoice = choice;

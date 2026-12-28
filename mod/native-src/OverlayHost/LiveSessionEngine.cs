@@ -100,6 +100,22 @@ internal sealed class LiveSessionEngine(Catalog catalog)
             }
         }
 
+        // v48 Section 3 Step 7 甲: held slots in hand + board + dragging (excluding jade bottle).
+        Dictionary<int,int> heldSlots = [];
+        if (raw.ContainsKey("held_slots") && raw["held_slots"] is JsonArray heldRows)
+        {
+            foreach (var pair in heldRows.OfType<JsonArray>())
+                if (pair.Count == 2 && pair[0].Number() is int hid && hid > 0 && pair[1].Number() is int hc && hc > 0)
+                    heldSlots[hid] = Math.Clamp(hc, 0, 64);
+        }
+        else
+        {
+            foreach (var h in hand)
+                heldSlots[h.Id] = heldSlots.GetValueOrDefault(h.Id) + 1;
+        }
+        var currentHeldIds = heldSlots.Keys.ToHashSet();
+        int dualStudy = Math.Max(0, raw["dual_study_count"].Int());
+
         Dictionary<int,int> sc = [], jc = [];
         HashSet<int> reported = [];
         foreach (var pair in Rows("counts").OfType<JsonArray>())
@@ -168,11 +184,14 @@ internal sealed class LiveSessionEngine(Catalog catalog)
             history = orderedEvents ? new ExchangeHistory([sect,side],catalog) : null;
         }
         Deck[] decks = [sect,side];
-        var state = new ExchangeState(raw,replace,raw["exchanges"].Int() == 0);
+        bool firstEx = raw["exchanges"].Int() == 0;
+        bool firstPile = firstEx || reset || rnd != round || history == null ? firstEx : history.FirstPileDraw;
+        var state = new ExchangeState(raw,replace,firstEx,firstPile);
         if (history != null)
         {
-            first = state.First;
-            if (rawChanged || reset) history.Sync(raw,meta,pool,hand,[sc,jc],level,rnd,switched,state);
+            if (rawChanged || reset) history.Sync(raw,meta,pool,hand,[sc,jc],level,rnd,switched,state,heldSlots,dualStudy);
+            state.FirstPileDraw = firstEx ? true : history.FirstPileDraw;
+            first = state.FirstExchange;
         }
         else
         {
@@ -200,7 +219,7 @@ internal sealed class LiveSessionEngine(Catalog catalog)
         foreach (var (id,n) in jc) lastCounts[id] = n;
         (begin,round,phase,sectId,career,chances,sideFloor) = (ts,rnd,level,group,job,replace,floor);
 
-        var options = state.Options(meta,phase);
+        var options = state.Options(meta,phase,outCard:null,heldIds:currentHeldIds,dualStudy:dualStudy);
         double sp = history != null ? DrawOrder.SectWeight(decks,options) : Deck.SectWeight(sect,side);
         var order = history?.Order.Predict(decks,options) ?? Deck.Predict(sect,side,meta,phase,first,true);
         var uniform = history?.Order.Predict(decks,options,true) ?? Deck.Predict(sect,side,meta,phase,first,false);
@@ -264,11 +283,27 @@ internal sealed class LiveSessionEngine(Catalog catalog)
                 var d = k == 0 ? sect : side;
                 int cost = Math.Min(h.Cost(c),d.Remaining.GetValueOrDefault(id));
                 var law = order;
-                if (cost > 0)
+                if (history != null)
+                {
+                    HashSet<int> heldAfter = new(currentHeldIds);
+                    if (heldSlots.GetValueOrDefault(id) <= 1) heldAfter.Remove(id);
+                    var cardOpts = state.Options(meta,phase,outCard:h,heldIds:heldAfter,dualStudy:dualStudy);
+                    if (cost > 0)
+                    {
+                        var a = k == 0 ? sect.Project(id,cost) : sect;
+                        var b = k == 1 ? side.Project(id,cost) : side;
+                        law = history.Order.Predict([a,b],cardOpts,payment:(k,id,cost));
+                    }
+                    else
+                    {
+                        law = history.Order.Predict(decks,cardOpts);
+                    }
+                }
+                else if (cost > 0)
                 {
                     var a = k == 0 ? sect.Project(id,cost) : sect;
                     var b = k == 1 ? side.Project(id,cost) : side;
-                    law = history?.Order.Predict([a,b],options,payment:(k,id,cost)) ?? Deck.Predict(a,b,meta,phase,first,true);
+                    law = Deck.Predict(a,b,meta,phase,first,true);
                 }
                 rows.Add(new(id,h.Name,Sum(law.Where(k => activeTargetIds.Contains(k.Key)).Select(k => k.Value)),
                     Sum(law.Where(k => meta[k.Key].Phase == phase).Select(k => k.Value))));

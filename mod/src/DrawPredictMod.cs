@@ -57,7 +57,7 @@ namespace YxDrawPredict
             if (ctx.Native != null && ctx.Native.IsAvailable("overlay"))
                 ctx.Native.Call("overlay", "overlay_open", _overlayOptions, OnNativeResult);
             else ctx.Log.Warn("加载器未提供 overlay 原生通道，无法自动启动悬浮窗。");
-            ctx.Log.Info("换牌概率推演 v0.7.0 已加载（F8 开关光圈 · F9 呼出/收起牌序玉简，支持中英切换与联合牌序推演）。");
+            ctx.Log.Info("换牌概率推演 v0.8.0 已加载（F8 开关光圈 · F9 呼出/收起牌序玉简，已按 v48 规则更新甲/乙沉底、固定选堆权重与突破优先洗牌）。");
         }
 
         void OnNativeResult(string json)
@@ -379,6 +379,17 @@ namespace YxDrawPredict
                     if (i > 0) sb.Append(",");
                     sb.Append("[").Append(snap.OwnedCounts.KeyAt(i).ToString(CultureInfo.InvariantCulture));
                     sb.Append(",").Append(snap.OwnedCounts.ValAt(i).ToString(CultureInfo.InvariantCulture)).Append("]");
+                }
+            }
+
+            sb.Append("],\"held_slots\":[");
+            if (snap.HeldSlots != null)
+            {
+                for (int i = 0; i < snap.HeldSlots.Count; i++)
+                {
+                    if (i > 0) sb.Append(",");
+                    sb.Append("[").Append(snap.HeldSlots.KeyAt(i).ToString(CultureInfo.InvariantCulture));
+                    sb.Append(",").Append(snap.HeldSlots.ValAt(i).ToString(CultureInfo.InvariantCulture)).Append("]");
                 }
             }
 

@@ -5,11 +5,25 @@ internal sealed record Card(int Id, string Name, int Phase, string Deck, int Cop
 internal sealed class Deck
 {
     public int Cumulative;
+    public int ExtraWeight;
+    public int PriorityWindowLeft;
     public int Size { get; private set; }
     public readonly OrderedDictionary<int, int> Remaining = new();
     public readonly Dictionary<int, int> Front = new();
     readonly OrderedDictionary<int, double[]> ghosts = new();
+    readonly Dictionary<int, double> priorityMult = new();
+    double nonPriorityMult = 1.0;
     bool initialized;
+
+    public static int BaseWeight(int phase, bool isSide) =>
+        isSide ? (phase >= 5 ? 114 : Math.Max(1, phase) * 24)
+               : (phase >= 5 ? 456 : Math.Max(1, phase) * 96);
+
+    public static int DualStudyBonus(int phase) =>
+        phase >= 5 ? 38 : Math.Max(1, phase) * 8;
+
+    public static int PriorityWindowSize(int phase, bool isSide) =>
+        phase < 2 ? 0 : (isSide ? 5 + 3 * phase : 5 + 12 * phase);
 
     public void Reset(Dictionary<int,int> counts)
     {
@@ -20,6 +34,81 @@ internal sealed class Deck
             if (n > 0) Change(id, n);
     }
 
+    public void ClearPriorityWindow()
+    {
+        PriorityWindowLeft = 0;
+        priorityMult.Clear();
+        nonPriorityMult = 1.0;
+    }
+
+    /// <summary>
+    /// v48 Appendix: Breakthrough priority shuffle guarantees >= 1 copy of each new-realm
+    /// priority card name inside the top window W = 5 + 12*p (sect) or 5 + 3*p (side).
+    /// </summary>
+    public void InitBreakthroughPriority(int phase, bool isSide, IEnumerable<int> priorityIds)
+    {
+        ClearPriorityWindow();
+        int w = PriorityWindowSize(phase, isSide);
+        if (w <= 0 || Size <= w) return;
+        int n0 = Size;
+        var pSet = new HashSet<int>();
+        foreach (int id in priorityIds)
+            if (Remaining.GetValueOrDefault(id) > 0) pSet.Add(id);
+        if (pSet.Count == 0) return;
+
+        double delta = 0.0;
+        int priorityCopies = 0;
+        foreach (int id in pSet)
+        {
+            int c = Remaining[id];
+            priorityCopies += c;
+            double miss = 1.0;
+            if (c > n0 - w) miss = 0.0;
+            else
+            {
+                for (int j = 0; j < c; j++)
+                    miss *= (double)(n0 - w - j) / (n0 - j);
+            }
+            delta += miss;
+            double expectedUniform = (double)c * w / n0;
+            priorityMult[id] = expectedUniform > 0 ? 1.0 + miss / expectedUniform : 1.0;
+        }
+        int nonPriorityCopies = n0 - priorityCopies;
+        if (nonPriorityCopies > 0)
+        {
+            double nonUniform = (double)nonPriorityCopies * w / n0;
+            nonPriorityMult = nonUniform > 0 ? Math.Max(0.05, 1.0 - delta / nonUniform) : 1.0;
+        }
+        else
+        {
+            nonPriorityMult = 1.0;
+        }
+        PriorityWindowLeft = w;
+    }
+
+    public void ConsumeTopWindow(int n = 1)
+    {
+        if (PriorityWindowLeft <= 0 || n <= 0) return;
+        PriorityWindowLeft = Math.Max(0, PriorityWindowLeft - n);
+        if (PriorityWindowLeft == 0) ClearPriorityWindow();
+    }
+
+    public void ApplyPriorityBoost(Dictionary<int, double> probs)
+    {
+        if (PriorityWindowLeft <= 0 || priorityMult.Count == 0 || probs.Count == 0) return;
+        double sum = 0.0;
+        foreach (int id in probs.Keys.ToArray())
+        {
+            double m = priorityMult.TryGetValue(id, out double pm) ? pm : nonPriorityMult;
+            double v = probs[id] * m;
+            probs[id] = v;
+            sum += v;
+        }
+        if (sum > 0)
+            foreach (int id in probs.Keys.ToArray())
+                probs[id] /= sum;
+    }
+
     public void Change(int id, int delta)
     {
         int n = Remaining.GetValueOrDefault(id) + delta;
@@ -28,10 +117,6 @@ internal sealed class Deck
         Size += delta;
     }
 
-    // Reassociating even a single addition can change a tie in the hand
-    // ranking. Keep the ordinary 8/6-copy stacks and short mixed prefixes
-    // in independent lanes in reference order. For long prefixes, fold
-    // higher levels into one carry. Work is bounded by 32 passes over K.
     static double Branch(double[] prior, int live, int other, bool match, out double[] post)
     {
         double prob = 0;
@@ -140,12 +225,20 @@ internal sealed class Deck
         return removed;
     }
 
-    // Posterior arrays are immutable once published. Only copy the maps.
     public Deck Project(int id, int max)
     {
-        var copy = new Deck { Size = Size, Cumulative = Cumulative, initialized = initialized };
+        var copy = new Deck
+        {
+            Size = Size,
+            Cumulative = Cumulative,
+            ExtraWeight = ExtraWeight,
+            PriorityWindowLeft = PriorityWindowLeft,
+            nonPriorityMult = nonPriorityMult,
+            initialized = initialized
+        };
         foreach (var (k,v) in Remaining) copy.Remaining.Add(k,v);
         foreach (var (k,v) in ghosts) copy.ghosts.Add(k,v);
+        foreach (var (k,v) in priorityMult) copy.priorityMult.Add(k,v);
         int n = Math.Min(max, Remaining.GetValueOrDefault(id));
         if (n > 0) copy.Remove(id, n, initialized);
         return copy;
@@ -169,6 +262,7 @@ internal sealed class Deck
         if (total > 0)
             foreach (var (id, n) in Remaining)
                 result[id] = biased.GetValueOrDefault(id, n * scale) / total;
+        if (ordered) ApplyPriorityBoost(result);
         return result;
     }
 
@@ -200,62 +294,60 @@ internal sealed class Deck
         }
     }
 
-    public static double SectWeight(Deck sect, Deck side) => sect.Size == 0 ? 0 :
-        side.Size == 0 ? 1 : (double)sect.Cumulative / (sect.Cumulative + side.Cumulative);
+    public static double SectWeight(Deck sect, Deck side) =>
+        side.Size == 0 ? 1 : sect.Size == 0 ? 0 : sect.Cumulative + side.Cumulative > 0
+            ? (double)sect.Cumulative / (sect.Cumulative + side.Cumulative) : 0.5;
 
-    public static Dictionary<int,double> Predict(Deck sect, Deck side, Dictionary<int,Card> meta,
-        int phase, bool first, bool ordered)
+    // Legacy counts-only fallback (used only when snapshots omit ordered exchange events).
+    public static Dictionary<int,double> Predict(Deck sect, Deck side, Dictionary<int,Card> meta, int phase, bool first, bool ordered)
     {
         var result = new Dictionary<int,double>();
         Deck[] decks = [sect, side];
         double sp = SectWeight(sect, side);
         double[] weights = [sp, side.Size > 0 ? 1 - sp : 0];
-        var tops = new[] {sect.Top(ordered), side.Top(ordered)};
+        var tops = new[] { sect.Top(ordered), side.Top(ordered) };
         for (int k = 0; k < 2; k++)
         {
-            var d = decks[k];
-            int size = d.Size;
-            double other = 0, uniform = 0, ordinary = 0;
-            var redrawWeights = new Dictionary<int,double>();
+            int size = decks[k].Size;
+            if (size <= 0) continue;
+            double other = 0, uniform = 0, ordinaryTotal = 0;
+            Dictionary<int,double>? ordinary = null;
             foreach (var (id, tp) in tops[k])
             {
-                double mass = tp * weights[k];
-                int level = meta[id].Phase;
-                bool reselect = first && level < phase && level <= 2;
-                double chance = reselect ? 1 : level < phase ? Math.Min(1, size / (phase == 2 ? 512d : 1024d)) : 0;
+                double mass = weights[k] * tp;
+                int cardPhase = meta.TryGetValue(id, out var c) ? c.Phase : phase;
+                bool reselect = first && cardPhase < phase && cardPhase <= 2;
+                double chance = reselect ? 1 : cardPhase < phase ? Math.Min(1, size / (phase == 2 ? 512d : 1024d)) : 0;
                 Add(result, id, mass * (1 - chance));
                 if (chance == 0 || mass == 0) continue;
                 double redraw = mass * chance;
-                if (reselect)
-                {
-                    other += redraw * weights[1-k];
-                    redraw *= weights[k];
-                }
-                if (!ordered || d.ghosts.Count == 0)
-                {
-                    uniform += redraw;
-                    continue;
-                }
-                Add(result, id, redraw / size);
-                if (size <= 1) continue;
-                double next = redraw * (size - 1) / size;
-                if (d.ghosts.ContainsKey(id))
-                {
-                    var after = d.Project(0, 0);
-                    after.Draw(id);
-                    foreach (var (key,p) in after.Top(true)) Add(result, key, p * next);
-                }
+                if (reselect) { other += redraw * weights[1-k]; redraw *= weights[k]; }
+                if (!ordered || decks[k].ghosts.Count == 0) uniform += redraw;
                 else
                 {
-                    Add(redrawWeights, id, next);
-                    ordinary += next;
+                    Add(result, id, redraw / size);
+                    if (size > 1)
+                    {
+                        double next = redraw * (size - 1) / size;
+                        if (decks[k].ghosts.ContainsKey(id))
+                        {
+                            var after = decks[k].Project(0, 0);
+                            after.Draw(id);
+                            foreach (var (nid, np) in after.Top(true)) Add(result, nid, np * next);
+                        }
+                        else
+                        {
+                            ordinary ??= new();
+                            Add(ordinary, id, next);
+                            ordinaryTotal += next;
+                        }
+                    }
                 }
             }
-            if (ordinary > 0) d.MixOrdinary(result, redrawWeights, ordinary);
-            if (other > 0) foreach (var (id,p) in tops[1-k]) Add(result, id, p * other);
-            if (uniform > 0) foreach (var (id,p) in tops[k]) Add(result, id, p * uniform);
+            if (ordinaryTotal > 0) decks[k].MixOrdinary(result, ordinary!, ordinaryTotal);
+            if (other > 0) foreach (var (id, p) in tops[1-k]) Add(result, id, p * other);
+            if (uniform > 0) foreach (var (id, p) in tops[k]) Add(result, id, p * uniform);
         }
         return result;
     }
 }
-

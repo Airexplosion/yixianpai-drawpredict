@@ -8,20 +8,29 @@ internal readonly record struct HandCard(int Id, string Name, int Copies, int Ra
 
 // Multiple exchanges can complete between file reads. Replay the costs and
 // one-use effects in receipt order, starting with the previous snapshot.
-internal struct ExchangeState(JsonObject raw, int chances, bool first)
+internal struct ExchangeState(JsonObject raw, int chances, bool firstExchange, bool firstPileDraw)
 {
-    public bool First = first;
+    public bool FirstExchange = firstExchange;
+    public bool FirstPileDraw = firstPileDraw;
     public bool HadCatnip = raw["had_catnip"].Bool() == true;
     int remaining = chances, luck = raw["luck"].Int(), curiosity = raw["curiosity"].Int();
     int sect = raw["pref_sect"].Int(), side = raw["pref_side"].Int(), phase = raw["pref_phase"].Int();
     readonly bool cloud = raw["shift_as_cloud"].Bool() == true, best = raw["best_choice"].Bool() == true;
     readonly bool heavenly = raw["heavenly_best_choice"].Bool() == true;
     readonly bool resonance = raw["perfectly_planned_resonance"].Bool() == true;
-    public readonly bool Free => First && cloud;
+    public readonly bool Free => FirstExchange && cloud;
 
-    public readonly DrawOptions Options(Dictionary<int,Card> meta, int level) =>
-        new(meta, level, First, sect > 0 ? "sect" : side > 0 ? "side" : null,
-            phase > 0 || (First && best) || (!Free && remaining == 1 && heavenly));
+    public readonly DrawOptions Options(Dictionary<int,Card> meta, int level,
+        HandCard? outCard = null, IReadOnlySet<int>? heldIds = null, int dualStudy = 0)
+    {
+        // v48 Section 3 Step 1 & Step 5: early refunds (练笔, 触类旁通) happen before the
+        // 0-chance check, so they do not trigger 天衍-计出万全 ("last replace chance").
+        bool earlyRefund = outCard?.Name is "练笔" or "触类旁通";
+        bool lastChance = !Free && remaining == 1 && !earlyRefund;
+        bool current = phase > 0 || (FirstExchange && best) || (lastChance && heavenly);
+        return new(meta, level, FirstPileDraw, sect > 0 ? "sect" : side > 0 ? "side" : null,
+            current, OutId: outCard?.Id ?? 0, HeldIds: heldIds, DualStudyCount: dualStudy);
+    }
 
     // Early refunds precede Curiosity. Late refunds cannot prevent it.
     public int Spend(HandCard card)
@@ -29,7 +38,7 @@ internal struct ExchangeState(JsonObject raw, int chances, bool first)
         bool useLuck = !Free && remaining == 0 && luck > 0;
         if (useLuck) luck--;
         else if (!Free && remaining > 0) remaining--;
-        First = false;
+        FirstExchange = false;
         remaining += card.Name switch { "练笔" => 2, "触类旁通" => 1, _ => 0 };
         int uses = 0;
         if (remaining == 0 && !useLuck && curiosity > 0)
@@ -45,6 +54,11 @@ internal struct ExchangeState(JsonObject raw, int chances, bool first)
             _ => 0
         };
         return uses;
+    }
+
+    public void ConsumePileDraw()
+    {
+        FirstPileDraw = false;
     }
 
     public void ConsumePreference()
@@ -108,7 +122,8 @@ internal static class ExchangeRewards
     {
         if (curiosity > 0)
         {
-            if (curiosity == 1 && !hadCatnip && card.Id != 34)
+            // v48 Section 5: Catnip guarantee triggers even when exchanging out Catnip itself.
+            if (curiosity == 1 && !hadCatnip)
             {
                 yield return (34,1,1);
                 yield break;

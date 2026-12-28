@@ -600,70 +600,60 @@ namespace YxDrawPredict
         }
 
         static IntDoubleMap Predict(DeckTracker[] decks, double[] weights,
-            CardMetaMap meta, int phase, bool first, bool ordered)
+            CardMetaMap meta, int phase, bool first, bool ordered, int outBaseId)
         {
             var result = new IntDoubleMap(64);
             var top = new IntDoubleMap[] { decks[0].Top(ordered), decks[1].Top(ordered) };
             for (int k = 0; k < 2; k++)
             {
                 int size = decks[k].Size;
-                if (size <= 0) continue;
-                double otherDeckMass = 0.0;
-                double uniformRedrawMass = 0.0;
+                if (size <= 0 || weights[k] <= 0.0) continue;
+                IntDoubleMap tk = top[k];
+                if (size == 1)
+                {
+                    for (int i = 0; i < tk.Count; i++)
+                        result.Add(tk.KeyAt(i), weights[k] * tk.ValAt(i));
+                    continue;
+                }
                 double ordinaryRedrawTotal = 0.0;
                 IntDoubleMap ordinaryRedrawWeights = null;
-                IntDoubleMap tk = top[k];
-                bool useOrderedReroll = ordered && decks[k].HasBias && size > 1;
                 for (int i = 0; i < tk.Count; i++)
                 {
                     int id = tk.KeyAt(i);
                     double mass = weights[k] * tk.ValAt(i);
+                    if (mass <= 0.0) continue;
                     CardInfo ci = meta.GetOrNull(id);
                     int cardPhase = ci != null ? ci.Phase : phase;
-                    bool reselect = first && cardPhase < phase && cardPhase <= 2;
-                    double chance = 0.0;
-                    if (reselect) chance = 1.0;
-                    else if (cardPhase < phase)
+                    bool checkA = first && phase >= 2 && (phase == 2 ? cardPhase == 1 : cardPhase <= 2);
+                    bool checkB = !checkA && outBaseId > 0 && id == outBaseId;
+                    if (!checkA && !checkB)
                     {
-                        double denom = phase == 2 ? 512.0 : 1024.0;
-                        chance = size / denom;
-                        if (chance > 1.0) chance = 1.0;
+                        result.Add(id, mass);
+                        continue;
                     }
-
-                    result.Add(id, mass * (1.0 - chance));
-                    if (chance == 0.0 || mass == 0.0) continue;
-                    double redraw = mass * chance;
-                    if (reselect)
+                    // v48 Check 甲 / Check 乙: rejected card moves to bottom of the SAME pile.
+                    if (ordered && decks[k].HasBias && decks[k].IsBiased(id))
                     {
-                        otherDeckMass += redraw * weights[1 - k];
-                        redraw *= weights[k];
+                        DeckTracker after = decks[k].Project(0, 0);
+                        after.DrawTop(id);
+                        Mix(result, after.Top(true), mass);
                     }
-                    if (!ordered || !decks[k].HasBias) uniformRedrawMass += redraw;
+                    else if (ordered && decks[k].HasBias)
+                    {
+                        if (ordinaryRedrawWeights == null) ordinaryRedrawWeights = new IntDoubleMap(tk.Count);
+                        ordinaryRedrawWeights.Add(id, mass);
+                        ordinaryRedrawTotal += mass;
+                    }
                     else
                     {
-                        result.Add(id, redraw / size);
-                        if (useOrderedReroll)
-                        {
-                            double wNext = redraw * (size - 1) / size;
-                            if (decks[k].IsBiased(id))
-                            {
-                                DeckTracker after = decks[k].Project(0, 0);
-                                after.DrawTop(id);
-                                Mix(result, after.Top(true), wNext);
-                            }
-                            else
-                            {
-                                if (ordinaryRedrawWeights == null) ordinaryRedrawWeights = new IntDoubleMap(tk.Count);
-                                ordinaryRedrawWeights.Add(id, wNext);
-                                ordinaryRedrawTotal += wNext;
-                            }
-                        }
+                        // Uniform pile without ghost bias: moving id to bottom leaves remaining (size-1) cards uniform.
+                        DeckTracker after = decks[k].Project(0, 0);
+                        after.DrawTop(id);
+                        Mix(result, after.Top(false), mass);
                     }
                 }
                 if (ordinaryRedrawTotal > 0.0)
                     decks[k].MixAfterOrdinaryDraws(result, ordinaryRedrawWeights, ordinaryRedrawTotal);
-                if (otherDeckMass > 0.0) Mix(result, top[1 - k], otherDeckMass);
-                if (uniformRedrawMass > 0.0) Mix(result, top[k], uniformRedrawMass);
             }
             return result;
         }
@@ -688,8 +678,8 @@ namespace YxDrawPredict
             result.SideSelectProb = 1.0 - result.SectSelectProb;
 
             var weights = new double[] { result.SectSelectProb, result.SideSelectProb };
-            IntDoubleMap order = Predict(decks, weights, meta, currentPhase, isFirstExchange, true);
-            IntDoubleMap uniform = Predict(decks, weights, meta, currentPhase, isFirstExchange, false);
+            IntDoubleMap order = Predict(decks, weights, meta, currentPhase, isFirstExchange, true, outBaseId);
+            IntDoubleMap uniform = Predict(decks, weights, meta, currentPhase, isFirstExchange, false, outBaseId);
 
             for (int i = 0; i < order.Count; i++)
             {
@@ -745,7 +735,7 @@ namespace YxDrawPredict
             else if (decks[0].Size == 0) sectProb = 0.0;
             else sectProb = total > 0.0 ? sect.CumulativeAdded / total : 0.5;
             var weights = new double[] { sectProb, 1.0 - sectProb };
-            return Predict(decks, weights, meta, currentPhase, isFirstExchange, true);
+            return Predict(decks, weights, meta, currentPhase, isFirstExchange, true, outBaseId);
         }
 
         public static List<HandAdviceRow> RankHandExchanges(DeckTracker sect, DeckTracker side,

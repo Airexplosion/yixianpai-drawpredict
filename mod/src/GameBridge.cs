@@ -48,6 +48,7 @@ namespace YxDrawPredict
         public IntIntMap SectCounts;
         public IntIntMap SideCounts;
         public IntIntMap OwnedCounts;
+        public IntIntMap HeldSlots;
         public List<HandCardRef> HandCards;
         public List<SeasonPoolCard> PoolCatalog;
 
@@ -86,7 +87,8 @@ namespace YxDrawPredict
                 ShiftAsCloud != other.ShiftAsCloud || PerfectlyPlannedResonance != other.PerfectlyPlannedResonance ||
                 CanExchange != other.CanExchange ||
                 ReportedIds.Count != other.ReportedIds.Count || !SameCounts(SectCounts, other.SectCounts) ||
-                !SameCounts(SideCounts, other.SideCounts) || !SameCounts(OwnedCounts, other.OwnedCounts))
+                !SameCounts(SideCounts, other.SideCounts) || !SameCounts(OwnedCounts, other.OwnedCounts) ||
+                !SameCounts(HeldSlots, other.HeldSlots))
                 return false;
             for (int i = 0; i < ReportedIds.Count; i++)
                 if (!other.ReportedIds.Contains(ReportedIds.At(i))) return false;
@@ -133,14 +135,14 @@ namespace YxDrawPredict
 
         void Owned(int id)
         {
-            if (BaseId(id) == 34) _hadCatnip = true;
+            // v48: Catnip guarantee is only cleared by receiving Catnip via exchange,
+            // never by deal or non-exchange grants (e.g. "喵喵喵？").
         }
 
         void BeginExchange(int id)
         {
             var gs = BattleManager.Instance?.currentGameStatus;
             if (gs != null) StartRound(gs);
-            Owned(id);
             _pending++;
             _pendingSince = Time.realtimeSinceStartup;
         }
@@ -149,8 +151,7 @@ namespace YxDrawPredict
         {
             if (_pending > 0) _pending--;
             if (outgoing == 0 || result == 0) return;
-            Owned(outgoing);
-            Owned(result);
+            if (BaseId(result) == 34) _hadCatnip = true;
             _exchanges++;
             // Keep the round's receipts in order. The overlay may miss an intermediate file.
             _events.Add(new Exchange { Out = outgoing, Result = result });
@@ -479,7 +480,7 @@ namespace YxDrawPredict
             return 1;
         }
 
-        static void RecordOwned(CardItem item, IntIntMap owned, IntSet seenSlots, CardMetaMap metaCache)
+        static void RecordOwned(CardItem item, IntIntMap owned, IntIntMap heldSlots, IntSet seenSlots, CardMetaMap metaCache)
         {
             if (item == null || item.cardInfo == null || item.cardInfo.id <= 0) return;
             try
@@ -494,6 +495,8 @@ namespace YxDrawPredict
                 }
                 int copies = CardCopies(item);
                 owned.Set(bid, owned.GetOrZero(bid) + copies);
+                if (heldSlots != null)
+                    heldSlots.Set(bid, heldSlots.GetOrZero(bid) + 1);
             }
             catch (Exception) { }
         }
@@ -611,6 +614,7 @@ namespace YxDrawPredict
 
             var handCards = new List<HandCardRef>();
             var ownedCounts = new IntIntMap(32);
+            var heldSlots = new IntIntMap(32);
             var seenSlots = new IntSet();
             bool versus = gs.IsVersusRelate();
             try
@@ -632,7 +636,7 @@ namespace YxDrawPredict
                             }
                             int copies = CardCopies(item);
                             int rarity = CardRarity(item);
-                            RecordOwned(item, ownedCounts, seenSlots, metaCache);
+                            RecordOwned(item, ownedCounts, heldSlots, seenSlots, metaCache);
                             RectTransform rt = item.movableRT != null ? item.movableRT : item.transform as RectTransform;
                             int rawId = item.cardInfo.id;
                             handCards.Add(new HandCardRef {
@@ -660,7 +664,7 @@ namespace YxDrawPredict
                         var card = gr.GetCard();
                         if (i == 0 && card?.cardInfo != null)
                             deckFirst = InitialPool.CountKey(BaseId(card.cardInfo.id));
-                        RecordOwned(card, ownedCounts, seenSlots, metaCache);
+                        RecordOwned(card, ownedCounts, heldSlots, seenSlots, metaCache);
                     }
                 }
             }
@@ -675,7 +679,7 @@ namespace YxDrawPredict
                     for (int i = 0; i < yg.Count; i++)
                     {
                         var gr = yg[i];
-                        if (gr != null) RecordOwned(gr.GetCard(), ownedCounts, seenSlots, metaCache);
+                        if (gr != null) RecordOwned(gr.GetCard(), ownedCounts, null, seenSlots, metaCache);
                     }
                 }
             }
@@ -684,12 +688,11 @@ namespace YxDrawPredict
             try
             {
                 var drag = CardItem.draggingCard;
-                if (drag != null) RecordOwned(drag, ownedCounts, seenSlots, metaCache);
+                if (drag != null) RecordOwned(drag, ownedCounts, heldSlots, seenSlots, metaCache);
             }
             catch (Exception) { }
 
             var self = bp.readyLayer?.playerSelfInfoItem;
-            if (ownedCounts.Contains(34)) _hadCatnip = true;
             var choice = data?.cardSelectionData;
             int type = choice?.group != null ? (int)choice.group.type : -1;
             var snap = new LiveSnapshot
@@ -723,6 +726,7 @@ namespace YxDrawPredict
                 SectCounts = sectCounts,
                 SideCounts = sideCounts,
                 OwnedCounts = ownedCounts,
+                HeldSlots = heldSlots,
                 HandCards = handCards,
                 PoolCatalog = catalog
             };

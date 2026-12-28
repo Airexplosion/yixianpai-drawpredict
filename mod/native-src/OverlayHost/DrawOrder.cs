@@ -2,32 +2,48 @@ using System.Runtime.InteropServices;
 
 namespace YxDraw;
 
-internal readonly record struct DrawOptions(Dictionary<int,Card> Meta, int Phase, bool First = false,
-    string? Pile = null, bool Current = false, bool Deal = false, bool Top = false)
+internal readonly record struct DrawOptions(
+    Dictionary<int,Card> Meta,
+    int Phase,
+    bool First = false,
+    string? Pile = null,
+    bool Current = false,
+    bool Deal = false,
+    bool Top = false,
+    int OutId = 0,
+    IReadOnlySet<int>? HeldIds = null,
+    int DualStudyCount = 0)
 {
     public bool Preference => Current || Pile != null;
 
-    // A low first exchange retries once, reselecting the pile. Other retries stay in it.
-    public double Retry(int id, int size)
+    // v48 Section 3 Step 7 甲: first pile-draw exchange of the round, phase >= 2,
+    // low card (phase 2 -> level 1; phase >= 3 -> level <= 2), and not held in hand/board.
+    public bool TriggersCheckA(int id)
     {
-        int level = Meta[id].Phase;
-        if (Top || level >= Phase) return 0;
-        if (First && level <= 2) return -1;
-        return Math.Min(1, (double)size / (Deal ? 1 << (7 + Phase) : Phase == 2 ? 512 : 1024));
+        if (Top || Deal || Preference || !First || Phase < 2) return false;
+        if (!Meta.TryGetValue(id, out var c)) return false;
+        bool low = Phase == 2 ? c.Phase == 1 : c.Phase <= 2;
+        if (!low) return false;
+        return HeldIds == null || !HeldIds.Contains(id);
+    }
+
+    // v48 Section 3 Step 7 乙: top card matches the exchanged-out card name/id.
+    public bool TriggersCheckB(int id)
+    {
+        if (Top || Deal || Preference || OutId <= 0) return false;
+        return id == OutId;
     }
 }
 
-// A hidden retry can change both piles even when only one supplies the reward.
-// Each branch therefore carries a pair of histories with one joint probability.
+// Each branch carries a pair of pile edit histories with one joint probability.
 internal sealed class DrawOrder
 {
-    // Start with a uniform shuffle and apply edits in time order. Rank 0 cuts
-    // the first matching copy, rank k skips k matches first, -1 inserts in a
-    // uniformly chosen gap. An insertion into a uniform shuffle stays uniform.
+    // Start with a uniform shuffle and apply edits in time order:
+    //   Rank >= 0 : cut the (Rank+1)-th matching copy from the front (0 = first)
+    //   Rank == -1: insert in a uniformly chosen gap
+    //   Rank == -2: append to the very bottom of the pile (FIFO at bottom, v48 甲/乙)
     readonly record struct Edit(int Id, int Rank);
 
-    // A hidden front cut usually drops just one edit. Defer copying the
-    // array until we know this branch survives compaction.
     readonly record struct History(Edit[] Source, int Omit = -1)
     {
         public Edit[] Edits
@@ -43,14 +59,17 @@ internal sealed class DrawOrder
         }
 
         public History Insert(int id, int n = 1) => Edits.Length == 0 ? this :
-            new([.. Edits, .. Enumerable.Repeat(new Edit(id,-1), n)]);
+            new([.. Edits, .. Enumerable.Repeat(new Edit(id, -1), n)]);
+
+        public History AppendBottom(int id) =>
+            new([.. Edits, new Edit(id, -2)]);
 
         public History Cut(int id, int n, int left)
         {
             if (n == 0) return this;
             if (left == 0 && Edits.All(e => e.Rank >= 0))
                 return new(Edits.Where(e => e.Id != id).ToArray());
-            return new([.. Edits, .. Enumerable.Repeat(new Edit(id,0), n)]);
+            return new([.. Edits, .. Enumerable.Repeat(new Edit(id, 0), n)]);
         }
 
         public bool Equals(History other) => Edits.AsSpan().SequenceEqual(other.Edits);
@@ -79,8 +98,6 @@ internal sealed class DrawOrder
         if (p > 0) CollectionsMarshal.GetValueRefOrAddDefault(map, key, out _) += p;
     }
 
-    // Bound long histories. Keep the heaviest branches intact and sample
-    // equal-mass intervals of the tail deterministically, at their midpoints.
     static IEnumerable<KeyValuePair<T,double>> Compact<T>(ICollection<KeyValuePair<T,double>> rows, int limit)
     {
         if (rows.Count <= limit) return rows;
@@ -179,9 +196,8 @@ internal sealed class DrawOrder
                         {
                             scratch.RemoveAt(j);
                             if (from >= 0) scratch.RemoveAt(from);
-                            // Later insertions missed the first gap already.
                             int before = j - (from >= 0 ? 1 : 0);
-                            while (before > 0 && scratch[0].Rank < 0) { scratch.RemoveAt(0); before--; }
+                            while (before > 0 && scratch[0].Rank == -1) { scratch.RemoveAt(0); before--; }
                             Add(hidden, (new History(scratch.ToArray()),before), weight);
                             return;
                         }
@@ -204,7 +220,18 @@ internal sealed class DrawOrder
                 for (int j = ops.Length - 1; j >= 0; j--)
                 {
                     var (id,rank) = ops[j];
-                    if (rank < 0)
+                    if (rank == -2)
+                    {
+                        // Bottom-placed card can only appear at head when it is the sole remaining card.
+                        if (total == 1 && j < limit)
+                        {
+                            Candidate(id, j, pass);
+                            pass = 0;
+                        }
+                        total--;
+                        original[id] = original.GetValueOrDefault(id) - 1;
+                    }
+                    else if (rank == -1)
                     {
                         if (j < limit)
                         {
@@ -212,7 +239,7 @@ internal sealed class DrawOrder
                             pass *= (double)(total - 1) / total;
                         }
                         total--;
-                        original[id]--;
+                        original[id] = original.GetValueOrDefault(id) - 1;
                     }
                     else
                     {
@@ -230,6 +257,8 @@ internal sealed class DrawOrder
         }
     }
 
+    // v48 Sections 2 & 3 Step 6: Fixed base weights by realm + extra individual cards
+    // (+ dual-study bonus only on ordinary exchanges without priority effects).
     public static double SectWeight(Deck[] decks, DrawOptions c)
     {
         var sect = decks[0];
@@ -237,8 +266,11 @@ internal sealed class DrawOrder
         if (sect.Size == 0) return 0;
         if (side.Size == 0 || c.Pile == "sect") return 1;
         if (c.Pile == "side") return 0;
-        return c.Preference ? (double)sect.Size / (sect.Size + side.Size) :
-            (double)sect.Cumulative / (sect.Cumulative + side.Cumulative);
+        double sw = Deck.BaseWeight(c.Phase, false) + sect.ExtraWeight;
+        double jw = Deck.BaseWeight(c.Phase, true) + side.ExtraWeight;
+        if (!c.Preference && !c.Deal && c.DualStudyCount > 0)
+            jw += c.DualStudyCount * Deck.DualStudyBonus(c.Phase);
+        return sw / (sw + jw);
     }
 
     static double[] Weights(Deck[] decks, DrawOptions c)
@@ -247,104 +279,176 @@ internal sealed class DrawOrder
         return [sp, decks[1].Size > 0 ? 1 - sp : 0];
     }
 
-    // Condition on the visible card. A returned card can occupy the first
-    // gap (and be drawn again), or any of the gaps after the next card.
+    // Condition on the visible card received from pile k under v48 Check 甲 & Check 乙.
+    // Rejected cards move to the bottom of the same pile (AppendBottom).
     public bool Observe(Deck[] decks, DrawOptions c, int k, int received)
     {
-        var dest = decks[k];
-        if (!dest.Remaining.ContainsKey(received)) return false;
-        if (branches.Length == 1 && branches[0].Key == Empty) return true;
-        var weights = Weights(decks, c);
+        var d = decks[k];
+        if (!d.Remaining.ContainsKey(received)) return false;
+        int n = d.Size;
+        if (n <= 0) return false;
+
+        // If no check can trigger and history is empty, pile remains uniform after top draw.
+        bool anyCheck = !c.Top && !c.Deal && !c.Preference && (c.OutId > 0 || (c.First && c.Phase >= 2));
+        if (!anyCheck && branches.Length == 1 && branches[0].Key == Empty) return true;
+
         Dictionary<Pair,double> next = [];
-        foreach (var (pair,prior) in branches)
+        foreach (var (pair, prior) in branches)
         {
-            void Send(History a, History b, double p) =>
-                Add(next, k == 0 ? new(a,b) : new(b,a), prior * p);
-            for (int i = 0; i < 2; i++)
+            void Send(History updated, double p) =>
+                Add(next, k == 0 ? new(updated, pair.Side) : new(pair.Sect, updated), prior * p);
+
+            if (n == 1)
             {
-                if (weights[i] == 0 || (i != k && !c.First)) continue;
-                var d = decks[i];
-                int n = d.Size;
-                List<KeyValuePair<(int,History),double>> rejected = [];
-                Heads(pair[i], d.Remaining, n, (id,tail,p) =>
+                Heads(pair[k], d.Remaining, 1, (_, tail, p) => Send(tail, p), received);
+                continue;
+            }
+
+            List<KeyValuePair<(int Id1, History Tail1, bool CheckBAfterA), double>> after1 = [];
+            Heads(pair[k], d.Remaining, n, (id1, tail1, p1) =>
+            {
+                bool a1 = c.TriggersCheckA(id1);
+                bool b1 = !a1 && c.TriggersCheckB(id1);
+                if (!a1 && !b1)
                 {
-                    double r = c.Retry(id, n), mass = weights[i] * p;
-                    if (i != k)
+                    if (id1 == received) Send(tail1, p1);
+                    return;
+                }
+                if (id1 != received || d.Remaining[id1] > 1)
+                    after1.Add(new((id1, tail1, a1), p1));
+            });
+
+            foreach (var ((id1, tail1, checkBAfterA), p1) in Compact(after1, fast ? 8 : Width * 4))
+            {
+                var counts1 = new Dictionary<int,int>(d.Remaining);
+                counts1[id1]--;
+                if (counts1[id1] == 0) counts1.Remove(id1);
+
+                if (!checkBAfterA || n < 3)
+                {
+                    Heads(tail1, counts1, n - 1, (_, tail2, p2) =>
+                        Send(tail2.AppendBottom(id1), p1 * p2), received);
+                    continue;
+                }
+
+                // Check 甲 moved id1 to bottom; now check 乙 on id2.
+                List<KeyValuePair<(int Id2, History Tail2), double>> after2 = [];
+                Heads(tail1, counts1, n - 1, (id2, tail2, p2) =>
+                {
+                    if (c.TriggersCheckB(id2))
                     {
-                        if (r < 0) rejected.Add(new((id,tail), mass * weights[k]));
-                        return;
+                        if (id2 != received || counts1[id2] > 1)
+                            after2.Add(new((id2, tail2), p1 * p2));
                     }
-                    double same = r < 0 ? weights[k] : r;
-                    if (id == received) Send(tail, pair[1-k], mass * ((r < 0 ? 0 : 1-r) + same / n));
-                    if (same > 0 && n > 1 && (id != received || d.Remaining[id] > 1))
-                        rejected.Add(new((id,tail), mass * same * (n-1) / n));
+                    else if (id2 == received)
+                    {
+                        Send(tail2.AppendBottom(id1), p1 * p2);
+                    }
                 });
-                foreach (var ((id,tail),p) in Compact(rejected, fast ? 8 : Width * 4))
+
+                foreach (var ((id2, tail2), p12) in Compact(after2, fast ? 8 : Width * 4))
                 {
-                    if (i != k)
-                        Heads(pair[k], dest.Remaining, dest.Size, (_,rest,q) =>
-                            Send(rest, tail.Insert(id), p * q), received);
-                    else
-                    {
-                        var counts = new Dictionary<int,int>(d.Remaining);
-                        counts[id]--;
-                        Heads(tail, counts, n-1, (_,rest,q) =>
-                            Send(rest.Insert(id), pair[1-k], p * q), received);
-                    }
+                    var counts2 = new Dictionary<int,int>(counts1);
+                    counts2[id2]--;
+                    if (counts2[id2] == 0) counts2.Remove(id2);
+                    Heads(tail2, counts2, n - 2, (_, tail3, p3) =>
+                        Send(tail3.AppendBottom(id1).AppendBottom(id2), p12 * p3), received);
                 }
             }
         }
         return Update(decks, next);
     }
 
-    sealed record Forecast(Dictionary<int,double> Top, Dictionary<int,double> Kept, double Cross);
-
-    // Cards without edits that obey the same retry rule are interchangeable.
-    // Track three groups, then split their mass by the remaining copy counts.
-    Forecast PredictPile(Deck d, History history, DrawOptions c, double own)
+    // Predict next card distribution for one pile under v48 Check 甲 & Check 乙.
+    Dictionary<int,double> PredictPile(Deck d, History history, DrawOptions c, bool applyPriority)
     {
+        Dictionary<int,double> kept = [];
+        int size = d.Size;
+        if (size <= 0) return kept;
+
         var marked = history.Edits.Select(e => e.Id).ToHashSet();
+        if (c.OutId > 0) marked.Add(c.OutId);
+
         Dictionary<int,int> groups = [], counts = [];
-        Dictionary<int,double> rates = [], top = [], kept = [];
-        foreach (var (id,n) in d.Remaining)
+        Dictionary<int,bool> isCheckA = [];
+        foreach (var (id, n) in d.Remaining)
         {
-            double r = c.Retry(id, d.Size);
-            int label = marked.Contains(id) ? id : r < 0 ? -1 : r > 0 ? -2 : -3;
+            bool a = c.TriggersCheckA(id);
+            int label = marked.Contains(id) ? id : (a ? -1 : -2);
             counts[label] = counts.GetValueOrDefault(label) + n;
-            rates[label] = r;
+            isCheckA[label] = a;
             if (label < 0) groups[id] = label;
         }
-        Dictionary<(int,History),double> again = [];
-        double cross = 0;
-        Heads(history, counts, d.Size, (id,tail,p) =>
+
+        if (size == 1)
         {
-            Add(top, id, p);
-            double r = rates[id], same = r < 0 ? own : r;
-            if (r < 0) cross += p * (1-own);
-            Add(kept, id, p * ((r < 0 ? 0 : 1-r) + same / d.Size));
-            if (same > 0 && d.Size > 1)
-                Add(again, (id,tail), p * same * (d.Size-1) / d.Size);
+            foreach (var (id, n) in d.Remaining)
+                if (n > 0) kept[id] = 1.0;
+            return kept;
+        }
+
+        Dictionary<(int Id1, History Tail1, bool CheckBAfterA), double> after1 = [];
+        Heads(history, counts, size, (id1, tail1, p1) =>
+        {
+            bool a1 = isCheckA.GetValueOrDefault(id1);
+            bool b1 = !a1 && id1 > 0 && c.TriggersCheckB(id1);
+            if (!a1 && !b1)
+            {
+                Add(kept, id1, p1);
+                return;
+            }
+            Add(after1, (id1, tail1, a1), p1);
         });
-        foreach (var ((id,tail),p) in Compact(again, fast ? 5 : Width * 4))
+
+        foreach (var ((id1, tail1, checkBAfterA), p1) in Compact(after1, fast ? 6 : Width * 4))
         {
-            counts[id]--;
-            Heads(tail, counts, d.Size-1, (j,_,q) => Add(kept, j, p * q));
-            counts[id]++;
+            counts[id1]--;
+            if (!checkBAfterA || size < 3)
+            {
+                Heads(tail1, counts, size - 1, (id2, _, p2) => Add(kept, id2, p1 * p2));
+            }
+            else
+            {
+                Dictionary<(int Id2, History Tail2), double> after2 = [];
+                Heads(tail1, counts, size - 1, (id2, tail2, p2) =>
+                {
+                    if (id2 > 0 && c.TriggersCheckB(id2))
+                        Add(after2, (id2, tail2), p1 * p2);
+                    else
+                        Add(kept, id2, p1 * p2);
+                });
+                foreach (var ((id2, tail2), p12) in Compact(after2, fast ? 6 : Width * 4))
+                {
+                    counts[id2]--;
+                    Heads(tail2, counts, size - 2, (id3, _, p3) => Add(kept, id3, p12 * p3));
+                    counts[id2]++;
+                }
+            }
+            counts[id1]++;
         }
-        if (fast)
+
+        // Expand lumped groups back to individual card IDs proportional to remaining copies.
+        var expanded = new Dictionary<int,double>(d.Remaining.Count);
+        foreach (var (id, n) in d.Remaining)
         {
-            double total = top.Values.Sum(), mass = kept.Values.Sum();
-            cross /= total;
-            foreach (int id in top.Keys) top[id] /= total;
-            foreach (int id in kept.Keys) kept[id] = kept[id] / mass * (1-cross);
+            if (groups.TryGetValue(id, out int label))
+            {
+                double mass = kept.GetValueOrDefault(label);
+                if (mass > 0 && counts[label] > 0)
+                    expanded[id] = mass * n / counts[label];
+            }
+            else
+            {
+                double mass = kept.GetValueOrDefault(id);
+                if (mass > 0) expanded[id] = mass;
+            }
         }
-        foreach (var (id,label) in groups)
-        {
-            double fraction = (double)d.Remaining[id] / counts[label];
-            top[id] = top.GetValueOrDefault(label) * fraction;
-            kept[id] = kept.GetValueOrDefault(label) * fraction;
-        }
-        return new(top, kept, cross);
+        double norm = expanded.Values.Sum();
+        if (norm > 0 && Math.Abs(norm - 1.0) > 1e-12)
+            foreach (int id in expanded.Keys.ToArray()) expanded[id] /= norm;
+
+        if (applyPriority) d.ApplyPriorityBoost(expanded);
+        return expanded;
     }
 
     public Dictionary<int,double> Predict(Deck[] decks, DrawOptions c, bool uniform = false,
@@ -359,16 +463,15 @@ internal sealed class DrawOrder
                 if (weights[k] == 0) continue;
                 var d = decks[k];
                 int match = c.Current ? d.Remaining.Where(x => c.Meta[x.Key].Phase == c.Phase).Sum(x => x.Value) : 0;
-                foreach (var (id,n) in d.Remaining)
+                foreach (var (id, n) in d.Remaining)
                     if (match == 0 || c.Meta[id].Phase == c.Phase)
                         Add(result, id, weights[k] * n / (match == 0 ? d.Size : match));
             }
             return result;
         }
 
-        Dictionary<(int,History),Forecast> cache = [];
-        Forecast?[] stats = new Forecast?[2];
-        foreach (var (pair,p) in uniform ? Shuffled : branches)
+        Dictionary<(int,History), Dictionary<int,double>> cache = [];
+        foreach (var (pair, p) in uniform ? Shuffled : branches)
         {
             for (int i = 0; i < 2; i++)
             {
@@ -376,17 +479,10 @@ internal sealed class DrawOrder
                 var history = pair[i];
                 if (payment is { } pay && pay.K == i)
                     history = history.Cut(pay.Id, pay.N, decks[i].Remaining.GetValueOrDefault(pay.Id));
-                if (!cache.TryGetValue((i,history), out var f))
-                    cache[(i,history)] = f = PredictPile(decks[i], history, c, weights[i]);
-                stats[i] = f;
-            }
-            for (int i = 0; i < 2; i++)
-            {
-                if (weights[i] == 0) continue;
-                var own = stats[i]!;
-                double other = (stats[1-i]?.Cross ?? 0) * weights[1-i];
-                foreach (int id in decks[i].Remaining.Keys)
-                    Add(result, id, p * (weights[i] * own.Kept.GetValueOrDefault(id) + other * own.Top.GetValueOrDefault(id)));
+                if (!cache.TryGetValue((i, history), out var pileDist))
+                    cache[(i, history)] = pileDist = PredictPile(decks[i], history, c, !uniform);
+                foreach (var (id, prob) in pileDist)
+                    Add(result, id, p * weights[i] * prob);
             }
         }
         return result;
