@@ -9,6 +9,9 @@ data/presets.json
 data/routes.json
 data/live_*.json
 data/live_reco.txt
+data/live_plan.txt
+data/live_clicks.txt
+data/planning.json
 data/season_catalog.json
 
 # Large external datasets / third-party local caches

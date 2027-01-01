@@ -7,6 +7,7 @@ import random
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest.mock import patch
 from urllib.error import HTTPError
@@ -111,6 +112,52 @@ class Native(OverlayHttp):
             self.assertEqual(self.api("/api/live"),good)
         server.write_data("live_raw.json",dict(raw,round=11))
         self.assertEqual(self.api("/api/live")["round"],11)
+
+    def test_planning(self):
+        raw = self.raw()
+        raw["hand_cards"].append(raw["hand_cards"][0])
+        raw["pool_catalog"].append(dict(id=4,name="万法归灵剑",phase=5,deck="sect"))
+        server.write_data("live_raw.json",raw)
+        self.assertFalse(self.api("/api/overlay")["planning"])
+        self.api("/api/live-targets",["云剑•游龙*2", 2, "地灵丹*3"])
+        self.api("/api/planning",dict(enabled=True))
+        path = self.folder/"live_plan.txt"
+
+        def wait_for(ack):
+            lines = []
+            for _ in range(100):
+                try:
+                    lines = path.read_text(encoding="utf8").splitlines()
+                    if lines[1:2] == [str(ack)]:
+                        return lines[0], set(lines[2:])
+                except PermissionError:
+                    pass  # Windows can deny a read during the host's atomic replace.
+                time.sleep(.03)
+            self.fail(f"Missing click acknowledgement {ack}: {lines}")
+
+        token, marked = wait_for(0)
+        self.assertEqual(marked, {"1","2","3"})
+        # Two hand cards (one quota, one numeric target) and a locked learned sword.
+        server.write_bytes("live_clicks.txt",f"{token}\n0\n1\n2\n4".encode())
+        self.assertEqual(wait_for(3)[1], {"3","4"})
+        self.assertEqual(self.api("/api/overlay")["active_targets"],["地灵丹*3","万法归灵剑"])
+        # Re-sending unacknowledged clicks after a sidebar edit must not replay them.
+        self.api("/api/plan-target",dict(id=2,name="剑挡",count=1))
+        server.write_bytes("live_clicks.txt",f"{token}\n0\n1\n2\n4\n4".encode())
+        self.assertEqual(wait_for(4)[1], {"2","3"})
+        self.assertEqual(self.api("/api/live-targets"),["地灵丹*3","剑挡*1"])
+        server.write_bytes("live_clicks.txt",f"{token}\n4\n1\n1".encode())
+        self.assertEqual(wait_for(6)[1], {"2","3"})
+        self.api("/api/planning",dict(enabled=False))
+        self.assertEqual(path.read_text(),"")
+        self.api("/api/planning",dict(enabled=True))
+        self.assertNotEqual(wait_for(0)[0],token)
+        server.write_data("live_raw.json",dict(raw,begin_ts=456))
+        self.assertEqual(self.api("/api/overlay")["active_targets"],["地灵丹*3","剑挡*1"])
+        self.assertTrue(wait_for(0)[0].startswith("456:"))
+        server.write_data("live_raw.json",dict(connected=False))
+        self.assertFalse(self.api("/api/overlay")["live"]["connected"])
+        self.assertEqual(path.read_text(),"")
 
     def test_parity(self):
         rng = random.Random(934)

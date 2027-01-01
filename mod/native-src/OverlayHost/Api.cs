@@ -5,6 +5,7 @@ namespace YxDraw;
 internal sealed class Api(Files files, Catalog catalog)
 {
     readonly LiveSessionEngine live = new(catalog);
+    readonly Planning planning = new(files,catalog);
     byte[]? lastRaw, lastTargets;
     int? written;
     string lastAutoKey = "";
@@ -52,16 +53,53 @@ internal sealed class Api(Files files, Catalog catalog)
 
     public void SyncBackground()
     {
-        try
-        {
-            var rawBytes = files.Read("live_raw.json");
-            if (rawBytes == null) return;
-            var targetBytes = files.Read("live_targets.json");
-            if (written != null && rawBytes.AsSpan().SequenceEqual(lastRaw) && targetBytes.AsSpan().SequenceEqual(lastTargets))
-                return;
-            Live();
-        }
+        try { SyncLive(); }
         catch (Exception e) when (e is not OutOfMemoryException) { }
+    }
+
+    // Both the timer and HTTP readers can be first to see a breakthrough.
+    bool SyncLive()
+    {
+        var rawBytes = files.Read("live_raw.json");
+        if (rawBytes == null)
+        {
+            planning.Flush();
+            return false;
+        }
+        bool rawChanged = !rawBytes.AsSpan().SequenceEqual(lastRaw);
+        JsonObject? raw = null;
+        if (rawChanged)
+        {
+            raw = Files.Decode(rawBytes)?.AsObject();
+            if (raw == null || raw["connected"].Bool() == null) throw new InvalidDataException();
+        }
+
+        // Resolve same-match clicks against the previous card names and targets.
+        // A new route can then replace them before the game sees the acknowledgement.
+        planning.Receive(raw);
+        if (raw != null)
+        {
+            ApplyAutoRoute(raw);
+            planning.Bind(raw);
+        }
+        var targetBytes = files.Read("live_targets.json");
+        if (rawChanged || !targetBytes.AsSpan().SequenceEqual(lastTargets))
+        {
+            raw ??= Files.Decode(rawBytes)!.AsObject();
+            var targets = raw["connected"].Bool() == true ? Files.Decode(targetBytes)?.AsArray() ?? [] : [];
+            live.Process(raw, targets, rawChanged);
+            lastRaw = rawBytes;
+            lastTargets = targetBytes;
+            planning.Stage(targets);
+        }
+        planning.Flush();
+        int reco = live.Cached["recommended_id"].Int();
+        if (reco != written)
+        {
+            try { files.Write("live_reco.txt", reco); written = reco; }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        }
+        return true;
     }
 
     JsonObject Live()
@@ -70,30 +108,7 @@ internal sealed class Api(Files files, Catalog catalog)
         {
             try
             {
-                var rawBytes = files.Read("live_raw.json");
-                if (rawBytes == null) break;
-                var targetBytes = files.Read("live_targets.json");
-                bool rawChanged = !rawBytes.AsSpan().SequenceEqual(lastRaw);
-                if (rawChanged || !targetBytes.AsSpan().SequenceEqual(lastTargets))
-                {
-                    var raw = Files.Decode(rawBytes)?.AsObject();
-                    if (raw == null || raw["connected"].Bool() == null) throw new InvalidDataException();
-                    if (rawChanged)
-                    {
-                        ApplyAutoRoute(raw);
-                        targetBytes = files.Read("live_targets.json");
-                    }
-                    var targets = raw["connected"].Bool() == true ? Files.Decode(targetBytes)?.AsArray() ?? [] : [];
-                    live.Process(raw, targets, rawChanged);
-                    lastRaw = rawBytes;
-                    lastTargets = targetBytes;
-                }
-                int reco = live.Cached["recommended_id"].Int();
-                if (reco != written)
-                {
-                    try { files.Write("live_reco.txt", reco); written = reco; }
-                    catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
-                }
+                if (!SyncLive()) break;
                 return catalog.Enrich(live.Cached);
             }
             catch (Exception e) when (e is not OutOfMemoryException)
@@ -292,23 +307,44 @@ internal sealed class Api(Files files, Catalog catalog)
     public JsonNode? Get(string path) => path switch
     {
         "/api/catalog" => catalog.Current(), "/api/live" => Live(), "/api/presets" => PresetState(),
+        "/api/overlay" => new JsonObject { ["live"]=Live(), ["active_targets"]=Targets, ["planning"]=planning.Enabled },
         "/api/live-targets" => Targets, "/api/routes" => Routes(), _ => null
     };
+
+    JsonObject SaveTargets(JsonNode? data)
+    {
+        var targets = Selection(data,true);
+        files.Write("live_targets.json", targets);
+        Live();
+        return new JsonObject { ["ok"]=true, ["count"]=targets.Count };
+    }
 
     public JsonNode? Post(string path, JsonNode? data)
     {
         JsonObject Object(string error) => data as JsonObject ?? throw new ArgumentException(error);
+        if (path is "/api/planning" or "/api/plan-target" or "/api/live-targets") SyncBackground();
         switch (path)
         {
+            case "/api/planning":
+                bool enabled = Object("开关无效")["enabled"].Bool() ?? throw new ArgumentException("开关无效");
+                planning.SetEnabled(enabled);
+                planning.Bind(Files.Decode(lastRaw)?.AsObject() ?? new());
+                planning.Stage(Targets);
+                planning.Flush();
+                return new JsonObject { ["enabled"]=enabled };
+            case "/api/plan-target":
+                var edit = Object("牌名无效");
+                string name = edit["name"].Text() ?? "";
+                int count = edit["count"].Number() ?? -2;
+                Require(count is >= -1 and <= MaxQuota && !string.IsNullOrWhiteSpace(name) && !name.Contains('*'), "牌名无效");
+                var selection = Targets;
+                planning.Edit(selection, edit["id"].Int(), name, count < 0 ? null : count);
+                return SaveTargets(selection);
             case "/api/presets": return ChangePreset(Object("预设需要 JSON 对象"));
             case "/api/routes": return ChangeRoute(Object("路线需要 JSON 对象"));
             case "/api/share/export": return Export(Object("导出参数无效"));
             case "/api/share/import": return Import(Object("导入参数无效"));
-            case "/api/live-targets":
-                var targets = Selection(data,true);
-                files.Write("live_targets.json", targets);
-                Live();
-                return new JsonObject { ["ok"]=true, ["count"]=targets.Count };
+            case "/api/live-targets": return SaveTargets(data);
             default: return null;
         }
     }

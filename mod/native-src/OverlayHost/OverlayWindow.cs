@@ -398,9 +398,14 @@ internal static unsafe class OverlayWindow
             case 0x8003: pinned = w != 0; return 0;
             case 0x8004: inputLocked = w != 0; return 0;
             case 0x8005: notifiedDrawer = null; return 0;
+            case 0x8007 when parent == 0: // Standalone has no game hotkey to reopen it.
+                PostQuitMessage(0);
+                return 0;
+            case 0x8007: // In-game × only collapses. Keep the server and click session alive.
             case 0x8006: // F9 hotkey toggle
                 if (userHidden)
                 {
+                    if (id == 0x8007) return 0;
                     userHidden = false;
                     if (Drawer.InDrawerMode) Drawer.ForceExpand(Environment.TickCount64);
                 }
@@ -411,7 +416,8 @@ internal static unsafe class OverlayWindow
                         pinned = false;
                         wv_eval(view, "window.__yxSetPinned?.(false)");
                     }
-                    Drawer.ForceToggle(Environment.TickCount64);
+                    if (id == 0x8006 || Drawer.TargetExpanded)
+                        Drawer.ForceToggle(Environment.TickCount64);
                 }
                 else
                 {

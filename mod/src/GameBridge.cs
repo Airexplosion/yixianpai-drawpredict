@@ -8,6 +8,7 @@ namespace YxDrawPredict
 {
     public sealed class HandCardRef
     {
+        public CardItem Item;
         public RectTransform Rt;
         public int BaseId;
         public int RawId;
@@ -117,6 +118,13 @@ namespace YxDrawPredict
         List<SeasonPoolCard> _cachedCatalog;
 
         CardPanel _panel;
+        public Transform HandLayout { get { return _panel?.GetHanCardContainer(); } }
+
+        public bool StillInHand(HandCardRef card)
+        {
+            return _panel != null && card.Rt != null && card.Item?.cardInfo?.id == card.RawId &&
+                _panel.GetHandCards().Contains(card.Item);
+        }
         long _begin;
         int _round, _exchanges, _pending;
         float _pendingSince;
@@ -640,7 +648,7 @@ namespace YxDrawPredict
                             RectTransform rt = item.movableRT != null ? item.movableRT : item.transform as RectTransform;
                             int rawId = item.cardInfo.id;
                             handCards.Add(new HandCardRef {
-                                Rt = rt, BaseId = bid, RawId = rawId, Copies = copies, Rarity = rarity,
+                                Item = item, Rt = rt, BaseId = bid, RawId = rawId, Copies = copies, Rarity = rarity,
                                 Exchangeable = rawId != 19 &&
                                     (!versus || (data?.versusData?.holeCards != null && data.IsHoleCard(rawId)))
                             });

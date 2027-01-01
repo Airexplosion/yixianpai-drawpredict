@@ -677,6 +677,10 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/live":
             self.json(200, live_state())
             return
+        if path == "/api/overlay":
+            # Offline preview has no Unity plugin to receive in-game clicks.
+            self.json(200, {"live": live_state()})
+            return
         if path in ("/api/presets", "/api/live-targets", "/api/routes"):
             try:
                 with STORE_LOCK:

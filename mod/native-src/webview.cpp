@@ -45,7 +45,8 @@ static HRESULT configure(View& view, HWND parent, ICoreWebView2Controller* contr
             if (SUCCEEDED(args->TryGetWebMessageAsString(&text)) && text) {
                 // Defer the modal drag loop until the COM callback has returned.
                 if (!wcscmp(text,L"drag")) PostMessageW(parent,WM_APP+1,0,0);
-                else if (!wcscmp(text,L"close")) PostMessageW(parent,WM_CLOSE,0,0);
+                // The in-game close button hides the UI. WM_CLOSE stops the host.
+                else if (!wcscmp(text,L"close")) PostMessageW(parent,WM_APP+7,0,0);
                 else if (!wcscmp(text,L"left") || !wcscmp(text,L"right"))
                     PostMessageW(parent,WM_APP+2,!wcscmp(text,L"left"),0);
                 else if (!wcscmp(text,L"pin:1") || !wcscmp(text,L"pin:0"))
