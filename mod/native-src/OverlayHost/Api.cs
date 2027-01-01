@@ -5,6 +5,7 @@ namespace YxDraw;
 internal sealed class Api(Files files, Catalog catalog)
 {
     readonly LiveSessionEngine live = new(catalog);
+    readonly Planning planning = new(files,catalog);
     byte[]? lastRaw, lastTargets;
     int? written;
     string lastAutoKey = "";
@@ -56,6 +57,7 @@ internal sealed class Api(Files files, Catalog catalog)
         {
             var rawBytes = files.Read("live_raw.json");
             if (rawBytes == null) return;
+            if (rawBytes.AsSpan().SequenceEqual(lastRaw)) planning.Receive();
             var targetBytes = files.Read("live_targets.json");
             if (written != null && rawBytes.AsSpan().SequenceEqual(lastRaw) && targetBytes.AsSpan().SequenceEqual(lastTargets))
                 return;
@@ -81,12 +83,14 @@ internal sealed class Api(Files files, Catalog catalog)
                     if (rawChanged)
                     {
                         ApplyAutoRoute(raw);
+                        planning.Bind(raw);
                         targetBytes = files.Read("live_targets.json");
                     }
                     var targets = raw["connected"].Bool() == true ? Files.Decode(targetBytes)?.AsArray() ?? [] : [];
                     live.Process(raw, targets, rawChanged);
                     lastRaw = rawBytes;
                     lastTargets = targetBytes;
+                    planning.Publish(targets);
                 }
                 int reco = live.Cached["recommended_id"].Int();
                 if (reco != written)
@@ -292,23 +296,43 @@ internal sealed class Api(Files files, Catalog catalog)
     public JsonNode? Get(string path) => path switch
     {
         "/api/catalog" => catalog.Current(), "/api/live" => Live(), "/api/presets" => PresetState(),
+        "/api/overlay" => new JsonObject { ["live"]=Live(), ["active_targets"]=Targets, ["planning"]=planning.Enabled },
         "/api/live-targets" => Targets, "/api/routes" => Routes(), _ => null
     };
+
+    JsonObject SaveTargets(JsonNode? data)
+    {
+        var targets = Selection(data,true);
+        files.Write("live_targets.json", targets);
+        Live();
+        return new JsonObject { ["ok"]=true, ["count"]=targets.Count };
+    }
 
     public JsonNode? Post(string path, JsonNode? data)
     {
         JsonObject Object(string error) => data as JsonObject ?? throw new ArgumentException(error);
+        if (path is "/api/planning" or "/api/plan-target" or "/api/live-targets") SyncBackground();
         switch (path)
         {
+            case "/api/planning":
+                bool enabled = Object("开关无效")["enabled"].Bool() ?? throw new ArgumentException("开关无效");
+                planning.SetEnabled(enabled);
+                planning.Bind(files.Load("live_raw.json")?.AsObject() ?? new());
+                planning.Publish(Targets);
+                return new JsonObject { ["enabled"]=enabled };
+            case "/api/plan-target":
+                var edit = Object("牌名无效");
+                string name = edit["name"].Text() ?? "";
+                int count = edit["count"].Number() ?? -2;
+                Require(count is >= -1 and <= MaxQuota && !string.IsNullOrWhiteSpace(name) && !name.Contains('*'), "牌名无效");
+                var selection = Targets;
+                planning.Edit(selection, edit["id"].Int(), name, count < 0 ? null : count);
+                return SaveTargets(selection);
             case "/api/presets": return ChangePreset(Object("预设需要 JSON 对象"));
             case "/api/routes": return ChangeRoute(Object("路线需要 JSON 对象"));
             case "/api/share/export": return Export(Object("导出参数无效"));
             case "/api/share/import": return Import(Object("导入参数无效"));
-            case "/api/live-targets":
-                var targets = Selection(data,true);
-                files.Write("live_targets.json", targets);
-                Live();
-                return new JsonObject { ["ok"]=true, ["count"]=targets.Count };
+            case "/api/live-targets": return SaveTargets(data);
             default: return null;
         }
     }

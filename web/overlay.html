@@ -164,7 +164,11 @@ main{overflow-y:auto;scrollbar-width:none}
 #list{min-height:64px;overflow-x:hidden}
 .toolbar{gap:6px;justify-content:space-between;margin:4px 0}
 .toolbar button{padding:0 4px}
-#autoToggle{max-width:calc(100% - 178px);min-width:78px}
+#autoToggle{min-width:0;flex:0 1 auto}
+.toolbar button:not(#autoToggle){flex:none}
+#planning{border:1px solid #8a72455c;border-radius:3px;color:#d6c5a6}
+#planning[aria-pressed=true]{background:#18372e;color:var(--jade);border-color:#578675;box-shadow:inset 0 -2px var(--jade)}
+@media(max-width:360px){.toolbar{gap:3px;flex-wrap:wrap}.toolbar button{padding-inline:2px}}
 #autoToggle span,.apply{overflow:hidden;text-overflow:ellipsis}
 #autoToggle:before,.tag,.realm,.count,.prob{flex:none}
 #shareToggle{color:var(--jade);border:1px solid #57867566;border-radius:3px}
@@ -192,7 +196,6 @@ main{overflow-y:auto;scrollbar-width:none}
 .status{gap:4px;flex-wrap:wrap}
 @media(max-width:333px){
   .toolbar{gap:3px}.toolbar button{padding-inline:2px}
-  #autoToggle{max-width:calc(100% - 159px)}
   #shareDrawer button{padding-inline:3px}
   .route-head{gap:3px}.route-head button{padding-inline:4px}
   .status{letter-spacing:-.4px}
@@ -268,6 +271,7 @@ html[lang=en] .count{width:24px}
  <div class="divider"><svg width="37" height="9"><path d="M0 4.5h10l4-3 4.5 3-4.5 3-4-3m8.5 0 4.5-3 4 3-4 3-4.5-3M27 4.5h10" stroke="currentColor" fill="none"/></svg></div>
  <div class="toolbar">
   <button id="autoToggle" aria-controls="autoDrawer" aria-expanded="false" title="按境界自动切换目标预设"><span>境变自动</span></button>
+  <button id="planning" hidden aria-pressed="false" title="在手牌和悟剑天赋中点击星标，添加或取消换牌目标" data-en="Quick stars" data-en-title="Toggle targets directly on hand cards and learned swords">动态规划</button>
   <button id="new" data-en="+ Preset">+存预设</button>
   <button id="shareToggle" aria-controls="shareDrawer" aria-expanded="false" data-en="Share">导入/导出</button>
   <button id="clear" data-en="Clear ★">清空★</button>
@@ -379,7 +383,10 @@ window.__yxSetPinned = on => {
 window.__yxRefresh = async () => {
   try {
     if (!catalog) return
+    await pending
+    const version = revision
     const [stored, state] = await Promise.all([request('live-targets'), request('live')])
+    if (version !== revision) return
     select(stored)
     live = state
     lastLive = JSON.stringify(state)
@@ -520,13 +527,14 @@ function select(names) {
 function serializeTargets() {
   return [...targets.values()].map(formatTarget)
 }
-function sync(names) {
+function sync(names, edit) {
   select(names)
   const version = ++revision
   const values = serializeTargets()
   render()
   // Serialize quick star clicks. Do not let an older response replace a newer edit.
-  pending = pending.then(() => request('live-targets',values)).catch(async err => {
+  pending = pending.then(() => edit && !$('planning').hidden
+    ? request('plan-target',edit) : request('live-targets',values)).catch(async err => {
     if (version !== revision) return
     notice(t('目标未同步 · ','Targets not saved · ')+err.message)
     try {
@@ -738,7 +746,7 @@ function renderList() {
         const next = new Map(targets)
         const k = targets.has(key(c.name)) ? key(c.name) : String(c.id)
         next.set(k, {name:c.name, count:clamped})
-        sync([...next.values()].map(formatTarget))
+        sync([...next.values()].map(formatTarget), {id:c.id, name:c.name, count:clamped})
       }
       const minus = element('button','qbtn','−')
       minus.type = 'button'
@@ -775,7 +783,7 @@ function renderList() {
       const next = new Map(targets)
       if (star) { next.delete(key(c.name)); next.delete(String(c.id)) }
       else next.set(key(c.name), {name:c.name, count:0})
-      sync([...next.values()].map(formatTarget))
+      sync([...next.values()].map(formatTarget), {id:c.id ?? (tEntry?.numeric ? Number(c.name) : 0), name:c.name, count:star ? -1 : 0})
     }
     row.onclick = toggleRow
     row.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleRow() } }
@@ -898,19 +906,30 @@ async function poll() {
       const fresh = await request('catalog')
       if (fresh.season_live) { catalog = fresh; stripKey = undefined; render() }
     }
-    const state = await request('live')
+    await pending
+    const version = revision
+    const {live:state, planning, active_targets} = await request('overlay')
+    if (version !== revision) return
+    if (typeof planning === 'boolean') {
+      $('planning').hidden = false
+      if (!$('planning').disabled) $('planning').setAttribute('aria-pressed',planning)
+    }
+    // The native host also runs while the drawer is hidden. Use its full
+    // selection (including fulfilled quotas) even if the odds did not change.
+    const changed = active_targets && JSON.stringify(active_targets) !== JSON.stringify(serializeTargets())
+    if (changed) select(active_targets)
     failures = 0
     if (state.connected && state.phase >= 1) {
       const autoKey = String(state.begin_ts || 0) + ':' + String(state.phase)
       if (autoKey !== lastAutoKey) {
         lastAutoKey = autoKey
-        if (routeState.enabled) applyRouteForPhase(state.phase, false)
+        if (routeState.enabled && !active_targets) applyRouteForPhase(state.phase, false)
       }
     } else if (!state.connected) {
       lastAutoKey = ''
     }
     const signature = JSON.stringify(state)
-    if (signature !== lastLive) {
+    if (changed || signature !== lastLive) {
       if (!!state.connected !== !!live.connected || state.begin_ts !== live.begin_ts) $('list').scrollTop = 0
       live = state
       render()
@@ -933,6 +952,19 @@ for (const btn of document.querySelectorAll('[data-filter]')) btn.onclick = () =
   $('list').scrollTop = 0
 }
 $('clear').onclick = () => {filter='all'; sync([])}
+$('planning').onclick = async () => {
+  const btn = $('planning')
+  const enabled = btn.getAttribute('aria-pressed') !== 'true'
+  btn.disabled = true
+  try {
+    await request('planning',{enabled})
+    ++revision
+    btn.setAttribute('aria-pressed',enabled)
+    notice(enabled ? t('点击手牌或悟剑牌名前的星标即可切换目标','Click stars on hand cards or learned swords to change targets')
+      : t('已隐藏游戏内星标，保留当前目标','In-game stars hidden. Targets kept.'))
+  } catch(err) { notice(err.message) }
+  finally { btn.disabled = false }
+}
 function drawer(id) {
   disarm()
   if (document.activeElement.closest('#autoDrawer,#shareDrawer,#save')) document.activeElement.blur()

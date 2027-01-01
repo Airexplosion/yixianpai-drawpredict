@@ -22,6 +22,7 @@ namespace YxDrawPredict
         static readonly Encoding Utf8NoBom = new UTF8Encoding(false);
 
         GameBridge _bridge;
+        PlanningStars _stars;
         CardMetaMap _meta;
         List<HandCardRef> _lastHand;
         RectTransform _highlight;
@@ -38,6 +39,7 @@ namespace YxDrawPredict
         public override void OnLoad(ModContext ctx)
         {
             _bridge = new GameBridge();
+            _stars = new PlanningStars(_bridge, WriteTextSafe);
             _meta = new CardMetaMap();
             _lastHand = new List<HandCardRef>();
             _haloEnabled = true;
@@ -57,7 +59,7 @@ namespace YxDrawPredict
             if (ctx.Native != null && ctx.Native.IsAvailable("overlay"))
                 ctx.Native.Call("overlay", "overlay_open", _overlayOptions, OnNativeResult);
             else ctx.Log.Warn("加载器未提供 overlay 原生通道，无法自动启动悬浮窗。");
-            ctx.Log.Info("换牌概率推演 v0.8.0 已加载（F8 开关光圈 · F9 呼出/收起牌序玉简，已按 v48 规则更新甲/乙沉底、固定选堆权重与突破优先洗牌）。");
+            ctx.Log.Info("换牌概率推演 v0.8.1-beta.3 已加载（F8 开关光圈 · F9 呼出/收起牌序玉简 · 侧栏可开启动态规划）。");
         }
 
         void OnNativeResult(string json)
@@ -118,7 +120,17 @@ namespace YxDrawPredict
             }
             catch (Exception) { }
 
-            // Poll only ~2 times/sec (every 30 frames) — zero work on the other 29 frames!
+            // A tooltip can appear and disappear between two full hand snapshots.
+            if (_enabled && _lastWritten != null && _dataDir != null)
+            {
+                try { _stars.Update(_dataDir, _lastWritten.BeginTs); }
+                catch (Exception ex)
+                {
+                    if (_stars.Error != ex.Message) Context.Log.Warn("动态规划：" + ex.Message);
+                    _stars.Error = ex.Message;
+                    _stars.Clear();
+                }
+            }
             _tickCounter++;
             if (_tickCounter % 30 != 0) return;
 
@@ -141,6 +153,7 @@ namespace YxDrawPredict
                     {
                         _lastWritten = null;
                         _recommendedBaseId = 0;
+                        _stars.Clear();
                         ClearAllHalos();
                         _lastHand = null;
                         _wasConnected = !WriteTextSafe(_liveRawPath, "{\"connected\":false}");
@@ -156,6 +169,7 @@ namespace YxDrawPredict
                     _lastWritten = snap;
 
                 _lastHand = snap.HandCards;
+                _stars.Hand = _lastHand;
                 _recommendedBaseId = snap.CanExchange ? ReadRecoId() : 0;
                 // Pooled transforms can now represent another base ID. Recheck
                 // identity even if neither the hand IDs nor recommendation moved.
@@ -442,6 +456,7 @@ namespace YxDrawPredict
         public override void OnDisable()
         {
             _enabled = false;
+            if (_stars != null) _stars.Dispose();
             if (_bridge != null) _bridge.Detach();
             const string disabled = "{\"connected\":false,\"mod_disabled\":true}";
             if (_dataDir != null && !WriteTextSafe(_liveRawPath, disabled))
