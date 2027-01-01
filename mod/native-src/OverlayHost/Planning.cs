@@ -9,7 +9,7 @@ internal sealed class Planning(Files files, Catalog catalog)
     public bool Enabled { get; private set; } = ReadSetting(files);
     string session = "", match = "";
     int acknowledged;
-    string? published;
+    string? published, pending;
     readonly Dictionary<int,string> names = [];
 
     static bool ReadSetting(Files files)
@@ -24,9 +24,12 @@ internal sealed class Planning(Files files, Catalog catalog)
         Enabled = enabled;
     }
 
+    string Match(JsonObject raw) =>
+        Enabled && raw["connected"].Bool() == true ? raw["begin_ts"]?.ToString() ?? "" : "";
+
     public void Bind(JsonObject raw)
     {
-        string next = Enabled && raw["connected"].Bool() == true ? raw["begin_ts"]?.ToString() ?? "" : "";
+        string next = Match(raw);
         if (match != next)
         {
             match = next;
@@ -60,9 +63,10 @@ internal sealed class Planning(Files files, Catalog catalog)
             targets.Insert(at, count > 0 ? $"{name}*{count}" : name);
     }
 
-    public void Receive()
+    public void Receive(JsonObject? nextSnapshot)
     {
-        if (session == "" || !File.Exists(files.FileName("live_clicks.txt"))) return;
+        if (session == "" || (nextSnapshot != null && Match(nextSnapshot) != match) ||
+            !File.Exists(files.FileName("live_clicks.txt"))) return;
         // Allow the game to replace the batch while the host holds the old file.
         var lines = Encoding.UTF8.GetString(files.Read("live_clicks.txt") ?? []).Split('\n');
         if (lines.Length < 3 || lines[0] != session || !int.TryParse(lines[1], out int start) ||
@@ -78,12 +82,13 @@ internal sealed class Planning(Files files, Catalog catalog)
         }
         targets = Selection(targets,true);
         files.Write("live_targets.json", targets);
+        // The target edit is committed. A blocked acknowledgement must never
+        // cause it to be applied again, even when two toggles cancel out.
         acknowledged = start + lines.Length - 2;
-        // A double click can leave the serialized targets byte-for-byte unchanged.
-        Publish(targets);
+        Stage(targets);
     }
 
-    public void Publish(JsonArray targets)
+    public void Stage(JsonArray targets)
     {
         var text = new StringBuilder(session);
         if (session != "")
@@ -98,8 +103,21 @@ internal sealed class Planning(Files files, Catalog catalog)
                 if (ids.Contains(id) || keys.Contains(catalog.Key(name))) text.Append('\n').Append(id);
         }
         string state = text.ToString();
-        if (published == state) return;
-        files.WriteBytes("live_plan.txt", Encoding.UTF8.GetBytes(state));
-        published = state;
+        pending = state == published ? null : state;
+    }
+
+    public void Flush()
+    {
+        if (pending == null) return;
+        try
+        {
+            files.WriteBytes("live_plan.txt", Encoding.UTF8.GetBytes(pending), retries: 0);
+            published = pending;
+            pending = null;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            // Retry the latest state on the next poll without blocking the API.
+        }
     }
 }

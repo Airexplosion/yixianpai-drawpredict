@@ -58,7 +58,7 @@ internal sealed class Files(string root)
     public JsonNode? Load(string name) => Decode(Read(name));
     public void Write(string name, JsonNode value) => WriteBytes(name, Bytes(value));
 
-    public void WriteBytes(string name, byte[] data)
+    public void WriteBytes(string name, byte[] data, int retries = 5)
     {
         string tmp = FileName(Path.GetRandomFileName());
         try
@@ -67,7 +67,7 @@ internal sealed class Files(string root)
             for (int i = 0; ; i++)
             {
                 try { File.Move(tmp, FileName(name), true); return; }
-                catch (Exception e) when (i < 5 && e is IOException or UnauthorizedAccessException) { Thread.Sleep(20); }
+                catch (Exception e) when (i < retries && e is IOException or UnauthorizedAccessException) { Thread.Sleep(20); }
             }
         }
         finally { File.Delete(tmp); }

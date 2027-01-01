@@ -53,17 +53,53 @@ internal sealed class Api(Files files, Catalog catalog)
 
     public void SyncBackground()
     {
-        try
-        {
-            var rawBytes = files.Read("live_raw.json");
-            if (rawBytes == null) return;
-            if (rawBytes.AsSpan().SequenceEqual(lastRaw)) planning.Receive();
-            var targetBytes = files.Read("live_targets.json");
-            if (written != null && rawBytes.AsSpan().SequenceEqual(lastRaw) && targetBytes.AsSpan().SequenceEqual(lastTargets))
-                return;
-            Live();
-        }
+        try { SyncLive(); }
         catch (Exception e) when (e is not OutOfMemoryException) { }
+    }
+
+    // Both the timer and HTTP readers can be first to see a breakthrough.
+    bool SyncLive()
+    {
+        var rawBytes = files.Read("live_raw.json");
+        if (rawBytes == null)
+        {
+            planning.Flush();
+            return false;
+        }
+        bool rawChanged = !rawBytes.AsSpan().SequenceEqual(lastRaw);
+        JsonObject? raw = null;
+        if (rawChanged)
+        {
+            raw = Files.Decode(rawBytes)?.AsObject();
+            if (raw == null || raw["connected"].Bool() == null) throw new InvalidDataException();
+        }
+
+        // Resolve same-match clicks against the previous card names and targets.
+        // A new route can then replace them before the game sees the acknowledgement.
+        planning.Receive(raw);
+        if (raw != null)
+        {
+            ApplyAutoRoute(raw);
+            planning.Bind(raw);
+        }
+        var targetBytes = files.Read("live_targets.json");
+        if (rawChanged || !targetBytes.AsSpan().SequenceEqual(lastTargets))
+        {
+            raw ??= Files.Decode(rawBytes)!.AsObject();
+            var targets = raw["connected"].Bool() == true ? Files.Decode(targetBytes)?.AsArray() ?? [] : [];
+            live.Process(raw, targets, rawChanged);
+            lastRaw = rawBytes;
+            lastTargets = targetBytes;
+            planning.Stage(targets);
+        }
+        planning.Flush();
+        int reco = live.Cached["recommended_id"].Int();
+        if (reco != written)
+        {
+            try { files.Write("live_reco.txt", reco); written = reco; }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        }
+        return true;
     }
 
     JsonObject Live()
@@ -72,32 +108,7 @@ internal sealed class Api(Files files, Catalog catalog)
         {
             try
             {
-                var rawBytes = files.Read("live_raw.json");
-                if (rawBytes == null) break;
-                var targetBytes = files.Read("live_targets.json");
-                bool rawChanged = !rawBytes.AsSpan().SequenceEqual(lastRaw);
-                if (rawChanged || !targetBytes.AsSpan().SequenceEqual(lastTargets))
-                {
-                    var raw = Files.Decode(rawBytes)?.AsObject();
-                    if (raw == null || raw["connected"].Bool() == null) throw new InvalidDataException();
-                    if (rawChanged)
-                    {
-                        ApplyAutoRoute(raw);
-                        planning.Bind(raw);
-                        targetBytes = files.Read("live_targets.json");
-                    }
-                    var targets = raw["connected"].Bool() == true ? Files.Decode(targetBytes)?.AsArray() ?? [] : [];
-                    live.Process(raw, targets, rawChanged);
-                    lastRaw = rawBytes;
-                    lastTargets = targetBytes;
-                    planning.Publish(targets);
-                }
-                int reco = live.Cached["recommended_id"].Int();
-                if (reco != written)
-                {
-                    try { files.Write("live_reco.txt", reco); written = reco; }
-                    catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
-                }
+                if (!SyncLive()) break;
                 return catalog.Enrich(live.Cached);
             }
             catch (Exception e) when (e is not OutOfMemoryException)
@@ -317,8 +328,9 @@ internal sealed class Api(Files files, Catalog catalog)
             case "/api/planning":
                 bool enabled = Object("开关无效")["enabled"].Bool() ?? throw new ArgumentException("开关无效");
                 planning.SetEnabled(enabled);
-                planning.Bind(files.Load("live_raw.json")?.AsObject() ?? new());
-                planning.Publish(Targets);
+                planning.Bind(Files.Decode(lastRaw)?.AsObject() ?? new());
+                planning.Stage(Targets);
+                planning.Flush();
                 return new JsonObject { ["enabled"]=enabled };
             case "/api/plan-target":
                 var edit = Object("牌名无效");

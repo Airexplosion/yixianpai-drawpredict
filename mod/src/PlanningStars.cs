@@ -236,6 +236,9 @@ namespace YxDrawPredict
             string[] state;
             try { state = File.ReadAllLines(Path.Combine(dir, "live_plan.txt")); }
             catch (IOException) { return; }
+            // Windows can briefly deny reads during atomic replacement. Keep
+            // the current click batch until the next successful poll.
+            catch (UnauthorizedAccessException) { return; }
             int ack;
             if (state.Length < 2 || !state[0].StartsWith(begin.ToString(CultureInfo.InvariantCulture) + ":", StringComparison.Ordinal) ||
                 !int.TryParse(state[1], out ack) || ack < 0)

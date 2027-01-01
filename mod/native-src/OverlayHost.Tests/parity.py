@@ -124,10 +124,14 @@ class Native(OverlayHttp):
         path = self.folder/"live_plan.txt"
 
         def wait_for(ack):
+            lines = []
             for _ in range(100):
-                lines = path.read_text(encoding="utf8").splitlines()
-                if lines[1:2] == [str(ack)]:
-                    return lines[0], set(lines[2:])
+                try:
+                    lines = path.read_text(encoding="utf8").splitlines()
+                    if lines[1:2] == [str(ack)]:
+                        return lines[0], set(lines[2:])
+                except PermissionError:
+                    pass  # Windows can deny a read during the host's atomic replace.
                 time.sleep(.03)
             self.fail(f"Missing click acknowledgement {ack}: {lines}")
 

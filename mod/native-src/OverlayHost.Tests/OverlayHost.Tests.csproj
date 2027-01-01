@@ -7,6 +7,8 @@
     <Nullable>annotations</Nullable>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="..\OverlayHost\Api.cs" Link="Api.cs" />
+    <Compile Include="..\OverlayHost\Planning.cs" Link="Planning.cs" />
     <Compile Include="..\OverlayHost\EdgeDrawer.cs" Link="EdgeDrawer.cs" />
     <Compile Include="..\OverlayHost\Deck.cs" Link="Deck.cs" />
     <Compile Include="..\OverlayHost\DrawOrder.cs" Link="DrawOrder.cs" />
