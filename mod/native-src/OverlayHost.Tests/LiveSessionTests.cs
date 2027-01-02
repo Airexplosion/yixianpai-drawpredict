@@ -12,6 +12,58 @@ public sealed class LiveSessionTests
     static double Target(JsonObject live) => live["hand_advice"]![0]!["target_probability"]!.GetValue<double>();
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void PreferRemainingCopiesAndOnlyFallBackAfterEligibilityChecks(bool ordered)
+    {
+        var engine = Session();
+        var raw = JsonNode.Parse("""
+            {"connected":true,"phase":1,"replace_chance":2,"career_id":1,
+             "pool_catalog":[{"id":1,"phase":1,"deck":"sect","name":"轻剑"},
+                             {"id":2,"phase":1,"deck":"side","name":"地灵丹"},
+                             {"id":3,"phase":1,"deck":"sect","name":"剑挡"},
+                             {"id":4,"phase":1,"deck":"sect","name":"剑劈"}],
+             "counts":[[1,0],[2,7],[3,8],[4,6]],"hand_cards":[{"id":1},{"id":2}]}
+            """)!.AsObject();
+        if (ordered) raw["exchanges"] = 0;
+        var targets = new JsonArray("剑挡");
+        int Pick() => engine.Process(raw,targets)["recommended_id"].Int();
+        Assert.Equal(2, Pick());
+        raw["counts"] = JsonNode.Parse("[[2,7],[3,8],[4,6]]");
+        Assert.Equal(2, Pick()); // Sparse counter retains the last reported zero.
+        raw["hand_cards"]![1]!["exchangeable"] = false;
+        Assert.Equal(1, Pick());
+        raw["hand_cards"]![1]!["exchangeable"] = true;
+        targets.Add("地灵丹");
+        Assert.Equal(1, Pick());
+        targets.Add("轻剑");
+        Assert.Equal(0, Pick());
+        targets = new JsonArray("剑挡");
+        raw["counts"] = JsonNode.Parse("[[1,0],[2,0],[3,8],[4,6]]");
+        Assert.Equal(1, Pick());
+        raw["counts"] = JsonNode.Parse("[[1,0],[2,5],[3,8],[4,6]]");
+        Assert.Equal(2, Pick());
+    }
+
+    [Fact]
+    public void RemainingCopiesTakePriorityEvenOverHigherOddsWithoutChangingReportedOdds()
+    {
+        var raw = JsonNode.Parse("""
+            {"connected":true,"phase":2,"exchanges":1,"replace_chance":1,"heavenly_best_choice":true,
+             "pool_catalog":[{"id":1,"phase":1,"deck":"sect","name":"轻剑"},
+                             {"id":2,"phase":1,"deck":"sect","name":"练笔"},
+                             {"id":3,"phase":2,"deck":"sect","name":"剑挡"}],
+             "counts":[[1,0],[2,7],[3,8]],"hand_cards":[{"id":1},{"id":2}]}
+            """)!.AsObject();
+        var live = Session().Process(raw, new JsonArray("剑挡"));
+        Assert.Equal(2, live["recommended_id"].Int());
+        var rows = live["hand_advice"]!.AsArray();
+        Assert.Equal(2, rows[0]!["out_id"].Int());
+        Assert.True(Target(live) < rows[1]!["target_probability"]!.GetValue<double>());
+        Assert.Equal(0, rows[0]!["delta_vs_worst"]!.GetValue<double>());
+    }
+
+    [Theory]
     [InlineData("exchanges", 0, 0.2)]
     [InlineData("exchanges", 1, 0.2)]
     [InlineData("pref_phase", 1, 0.2)]

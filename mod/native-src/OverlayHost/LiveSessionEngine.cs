@@ -308,7 +308,12 @@ internal sealed class LiveSessionEngine(Catalog catalog)
                 rows.Add(new(id,h.Name,Sum(law.Where(k => activeTargetIds.Contains(k.Key)).Select(k => k.Value)),
                     Sum(law.Where(k => meta[k.Key].Phase == phase).Select(k => k.Value))));
             }
-        var advice = rows.OrderByDescending(r => r.Target).ThenByDescending(r => r.Current).ToArray();
+        // An exhausted name can still yield a good draw. Keep its actual odds,
+        // but only suggest it as a fallback. Missing counts (e.g. vouchers)
+        // are not evidence that a card has run out.
+        var advice = rows.OrderBy(r => lastCounts.TryGetValue(r.Id, out int n) && n == 0)
+            .ThenByDescending(r => r.Target).ThenByDescending(r => r.Current).ToArray();
+        double worstTarget = advice.Length == 0 ? 0 : advice.Min(r => r.Target);
         int reco = 0;
         if (advice.Length > 0)
         {
@@ -316,7 +321,7 @@ internal sealed class LiveSessionEngine(Catalog catalog)
             {
                 if (advice[0].Target > 0) reco = advice[0].Id;
             }
-            else if (phase >= 2 && advice.Length >= 2 && advice[0].Current > advice[^1].Current + 0.0005)
+            else if (phase >= 2 && advice.Length >= 2 && advice[0].Current > advice.Min(r => r.Current) + 0.0005)
             {
                 reco = advice[0].Id;
             }
@@ -342,7 +347,7 @@ internal sealed class LiveSessionEngine(Catalog catalog)
             })),
             ["targets"]=ArrayOf(activeTargetIds.Order().Select(i => (JsonNode?)i)),
             ["hand_advice"]=ArrayOf(advice.Select(r => new JsonObject { ["out_id"]=r.Id, ["out_card"]=r.Name,
-                ["target_probability"]=r.Target, ["current_phase_probability"]=r.Current, ["delta_vs_worst"]=r.Target-advice[^1].Target })),
+                ["target_probability"]=r.Target, ["current_phase_probability"]=r.Current, ["delta_vs_worst"]=r.Target-worstTarget })),
             ["card_probs"]=cards, ["pool_catalog"]=pool
         };
     }

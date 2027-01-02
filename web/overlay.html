@@ -676,9 +676,16 @@ function renderHeader() {
   const name = (english && live.hand_cards?.find(c => c.id === best.out_id)?.name_en) || cardName(best.out_card)
   $('reco').querySelector('strong').textContent = t('✦ 建议换出「'+name+'」','✦ Exchange “'+name+'”')+
     (isOverflowTarget ? t('（溢出 ',' (surplus ')+bestOwned+'/'+targetEntry.count+t('）',')') : '')
-  const modeLabel = targeted ? t('目标命中 ','Target chance ') :
+  const modeLabel = targeted ? t('换后抽中目标 ','Draw a target ') :
     live.all_targets_fulfilled ? t('目标已齐 · 本境 ','Targets met · Current phase ') : t('本境命中 ','Current phase ')
-  const detail = gain > 0.00005
+  const exhausted = live.card_probs?.some(c => c.id === best.out_id && c.remaining === 0)
+  const higherOdds = live.hand_advice.some(a =>
+    (targeted ? a.target_probability : a.current_phase_probability) > rate + 0.00005)
+  const detail = exhausted
+    ? [modeLabel+pct(rate)+t('　仅剩余量为 0 的候选',' · All candidates depleted')]
+    : higherOdds
+    ? [modeLabel+pct(rate)+t('　优先换出未耗尽的牌',' · Prioritizing non-depleted cards')]
+    : gain > 0.00005
     ? [modeLabel+pct(rate)+t('　相比最差 ',' · '), element('b','','+'+(100*gain).toFixed(2)+t(' 个百分点',' pts vs. worst'))]
     : [modeLabel+pct(rate)+(live.hand_advice.length===1?t('　（仅余此可换手牌）',' · Only eligible card'):t('　（同等命中率）',' · Equal odds'))]
   $('reco').querySelector('p').replaceChildren(...detail)

@@ -559,9 +559,11 @@ class LiveSessionEngine:
                 "delta_vs_worst": 0.0,
             })
 
-        advice.sort(key=lambda r: (-r["target_probability"], -r["current_phase_probability"]))
+        # Known zeroes are a fallback. A missing count can be a special card.
+        advice.sort(key=lambda r: (self._last_counts.get(r["out_id"]) == 0,
+                                   -r["target_probability"], -r["current_phase_probability"]))
         if advice:
-            worst = advice[-1]["target_probability"]
+            worst = min(r["target_probability"] for r in advice)
             for r in advice:
                 r["delta_vs_worst"] = r["target_probability"] - worst
 
@@ -571,7 +573,7 @@ class LiveSessionEngine:
             if has_unfulfilled and best["target_probability"] > 0.0:
                 reco_id = best["out_id"]
             elif (not has_unfulfilled) and phase >= 2 and len(advice) >= 2:
-                if best["current_phase_probability"] > advice[-1]["current_phase_probability"] + 0.0005:
+                if best["current_phase_probability"] > min(r["current_phase_probability"] for r in advice) + 0.0005:
                     reco_id = best["out_id"]
 
         self._cached_state = {

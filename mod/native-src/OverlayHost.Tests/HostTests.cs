@@ -9,6 +9,7 @@ public sealed class HostTests
     [InlineData("test_presets_and_targets")]
     [InlineData("test_phase_routes")]
     [InlineData("test_offthread_live_raw_and_reco")]
+    [InlineData("test_exhausted_card_is_only_a_fallback")]
     [InlineData("test_planning")]
     [InlineData("test_share_merge_respects_existing_state")]
     [InlineData("test_share_rejects_invalid_or_bomb_without_writes")]
