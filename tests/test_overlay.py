@@ -407,6 +407,17 @@ class OverlayHttp(unittest.TestCase):
         self.assertTrue(eng.process(raw, [], server.card_key)[0]["is_first_exchange"])
         self.assertFalse(eng.sect.front_removed or eng.side.front_removed)
 
+    def test_exhausted_card_is_only_a_fallback(self):
+        raw = self.raw()
+        raw["counts"] = [[1, 0], [2, 7], [3, 8]]
+        server.write_data("live_targets.json", ["地灵丹"])
+        for remaining, expected in [(7, 2), (0, 1), (6, 2)]:
+            raw["counts"][1][1] = remaining
+            server.write_data("live_raw.json", raw)
+            live = self.api("/api/live")
+            self.assertEqual(live["recommended_id"], expected)
+            self.assertEqual(server.read_data("live_reco.txt", 0), expected)
+
     def test_practice_refund_without_pool_penalty(self):
         raw = self.raw()
         raw["hand_cards"].append(dict(id=8, name="练笔"))

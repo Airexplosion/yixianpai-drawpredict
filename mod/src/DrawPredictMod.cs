@@ -59,7 +59,7 @@ namespace YxDrawPredict
             if (ctx.Native != null && ctx.Native.IsAvailable("overlay"))
                 ctx.Native.Call("overlay", "overlay_open", _overlayOptions, OnNativeResult);
             else ctx.Log.Warn("加载器未提供 overlay 原生通道，无法自动启动悬浮窗。");
-            ctx.Log.Info("换牌概率推演 v0.8.1-beta.4 已加载（F8 开关光圈 · F9 呼出/收起牌序玉简 · 侧栏可开启动态规划）。");
+            ctx.Log.Info("换牌概率推演 v0.8.1-beta.6 已加载（F8 开关光圈 · F9 呼出/收起牌序玉简 · 侧栏可开启动态规划）。");
         }
 
         void OnNativeResult(string json)
@@ -165,12 +165,25 @@ namespace YxDrawPredict
 
                 // Compare exact (id, count) pairs. XOR could not distinguish
                 // two cards swapping counts, or a catalog arriving late.
-                if (!snap.SameInputs(_lastWritten) && ExportRawJson(snap))
+                bool changed = !snap.SameInputs(_lastWritten);
+                if (changed && ExportRawJson(snap))
                     _lastWritten = snap;
 
                 _lastHand = snap.HandCards;
                 _stars.Hand = _lastHand;
-                _recommendedBaseId = snap.CanExchange ? ReadRecoId() : 0;
+                int next = snap.CanExchange ? ReadRecoId() : 0;
+                if (next > 0 && snap.ReportedIds.Contains(next) &&
+                    snap.SectCounts.GetOrZero(next) == 0 && snap.SideCounts.GetOrZero(next) == 0)
+                {
+                    // Immediately after export the host may still be returning
+                    // the previous hand's pick. Wait a poll before a zero fallback.
+                    if (changed) next = 0;
+                    else if (next != _recommendedBaseId)
+                        Context.Log.Info("换牌推荐：第 " + snap.Round.ToString(CultureInfo.InvariantCulture) + " 轮，" +
+                            (_meta.GetOrNull(next)?.Name ?? next.ToString(CultureInfo.InvariantCulture)) +
+                            "（剩 0，备选）");
+                }
+                _recommendedBaseId = next;
                 // Pooled transforms can now represent another base ID. Recheck
                 // identity even if neither the hand IDs nor recommendation moved.
                 if (_haloEnabled && _recommendedBaseId > 0)
